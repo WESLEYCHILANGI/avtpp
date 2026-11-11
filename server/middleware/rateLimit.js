@@ -17,11 +17,11 @@ const authLimiter = rateLimit({
   message: { error: 'Too many requests. Please try again later.' },
 });
 
-// Stricter ceiling for the password-reset endpoint, whose identity check
-// (email + phone) is intentionally low-entropy per project scope (§1.6.2).
+// Stricter ceiling shared by both password-reset steps (request a code, redeem
+// a code). Each code also allows only a few wrong guesses (see routes/auth.js).
 const passwordResetLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 5,                   // 5 reset attempts / IP / hour
+  max: 10,                  // 10 reset requests + redemptions / IP / hour
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many password reset attempts. Please try again later.' },

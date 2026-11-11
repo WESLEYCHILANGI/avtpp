@@ -1,0 +1,559 @@
+{
+  "runAt": "2026-10-03T12:51:10.069Z",
+  "base": "http://127.0.0.1:5055",
+  "trials": 10,
+  "gate": "Kapiri Mposhi Toll Plaza",
+  "summary": [
+    {
+      "id": "TC01",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 756.4,
+      "failureReasons": []
+    },
+    {
+      "id": "TC02",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 712.1,
+      "failureReasons": []
+    },
+    {
+      "id": "TC03",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 4205.5,
+      "failureReasons": []
+    },
+    {
+      "id": "TC04",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 16.1,
+      "failureReasons": []
+    },
+    {
+      "id": "TC05",
+      "runs": 10,
+      "passes": 9,
+      "failures": 1,
+      "successRate": 90,
+      "meanMs": 1632.7,
+      "failureReasons": [
+        "top-up status 402 (Payment could not be processed. Please try again.)"
+      ]
+    },
+    {
+      "id": "TC06",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 26.2,
+      "failureReasons": []
+    },
+    {
+      "id": "TC07",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 36.5,
+      "failureReasons": []
+    },
+    {
+      "id": "TC08",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 24.5,
+      "failureReasons": []
+    },
+    {
+      "id": "TC09",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 37.9,
+      "failureReasons": []
+    },
+    {
+      "id": "TC10",
+      "runs": 10,
+      "passes": 10,
+      "failures": 0,
+      "successRate": 100,
+      "meanMs": 771.8,
+      "failureReasons": []
+    }
+  ],
+  "tollTiming": {
+    "serverMs": {
+      "min": 9,
+      "max": 18,
+      "mean": 12.3
+    },
+    "endToEndMs": {
+      "min": 12.2,
+      "max": 20.5,
+      "mean": 16
+    }
+  },
+  "totals": {
+    "executions": 100,
+    "passes": 99
+  },
+  "raw": [
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 724.9686
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 681.7589999999999
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4131.9586
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 19.627199999999903
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1725.1921000000002
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 29.812600000000202,
+        "serverMs": 12,
+        "endToEndMs": 17.11740000000009
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 39.370200000000295
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 27.03690000000006
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 40.680199999999786
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 725.7901000000011
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 720.848
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 685.8822
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4128.217200000001
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 20.66990000000078
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1694.6505000000016
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 30.012500000000728,
+        "serverMs": 13,
+        "endToEndMs": 17.1221000000005
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 43.347900000000664
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 32.37719999999899
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 51.26970000000074
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 860.5529000000006
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 845.0714000000007
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 753.6755999999987
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4249.359500000002
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 17.71440000000075
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1429.4110999999975
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 31.662399999997433,
+        "serverMs": 14,
+        "endToEndMs": 19.20259999999689
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 42.3747000000003
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 26.826900000000023
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 41.78290000000197
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 701.2123000000029
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 652.6607000000004
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 711.1457999999984
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4193.144400000001
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 24.728799999997136
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1998.8387000000002
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 29.74529999999868,
+        "serverMs": 14,
+        "endToEndMs": 18.050100000000384
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 55.11239999999816
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 36.75239999999758
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 37.31620000000112
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 720.7718000000023
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 936.2278000000006
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 691.279300000002
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4110.091499999995
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 14.383300000001327
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1939.3044999999984
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 24.50119999999879,
+        "serverMs": 10,
+        "endToEndMs": 14.191199999993842
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 29.248799999993935
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 20.557499999995343
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 31.093199999995704
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 764.6388999999981
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 751.0199000000066
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 724.1661999999997
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4000.2467000000033
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 12.967099999994389
+      },
+      "TC05": {
+        "pass": false,
+        "ms": 1792.9082000000053,
+        "reason": "top-up status 402 (Payment could not be processed. Please try again.)"
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 21.584500000004482,
+        "serverMs": 10,
+        "endToEndMs": 12.652699999998731
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 33.72309999999561
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 21.931600000003527
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 31.188900000001013
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 779.975400000003
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 705.2796000000017
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 706.3956000000035
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4213.113100000002
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 15.17170000000624
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1809.7051000000065
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 23.170899999997346,
+        "serverMs": 12,
+        "endToEndMs": 14.656000000002678
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 33.10360000000219
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 20.723799999999756
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 43.94799999999668
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 824.8641000000061
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 751.4763999999996
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 727.7562000000034
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4223.624400000001
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 10.793299999997544
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1361.4903999999951
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 28.413899999999558,
+        "serverMs": 18,
+        "endToEndMs": 20.47520000000077
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 33.85670000000391
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 20.542199999996228
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 33.32610000000568
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 785.2743000000046
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 730.9884999999922
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 722.2431999999972
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4388.203999999998
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 12.345200000010664
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1234.2004000000015
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 19.98530000000028,
+        "serverMs": 9,
+        "endToEndMs": 12.152600000001257
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 24.98279999999795
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 18.663899999999558
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 36.022100000001956
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 775.237300000008
+      }
+    },
+    {
+      "TC01": {
+        "pass": true,
+        "ms": 745.5736000000034
+      },
+      "TC02": {
+        "pass": true,
+        "ms": 716.4488999999885
+      },
+      "TC03": {
+        "pass": true,
+        "ms": 4417.0389
+      },
+      "TC04": {
+        "pass": true,
+        "ms": 12.129899999999907
+      },
+      "TC05": {
+        "pass": true,
+        "ms": 1341.7229999999981
+      },
+      "TC06": {
+        "pass": true,
+        "ms": 23.407500000001164,
+        "serverMs": 11,
+        "endToEndMs": 14.372500000012224
+      },
+      "TC07": {
+        "pass": true,
+        "ms": 29.38890000000538
+      },
+      "TC08": {
+        "pass": true,
+        "ms": 19.74989999999525
+      },
+      "TC09": {
+        "pass": true,
+        "ms": 32.08879999999772
+      },
+      "TC10": {
+        "pass": true,
+        "ms": 779.2612999999983
+      }
+    }
+  ]
+}

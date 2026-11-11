@@ -83,6 +83,21 @@ async function seed() {
     console.log('\n  ⏭️  Admin account already exists');
   }
 
+  // ── SEED DEMO TOLL ATTENDANT (assigned to Shimabala Toll Plaza) ──
+  const attendantEmail = 'attendant@nrfa.gov.zm';
+  const existingAttendant = await query('SELECT AttendantID FROM Attendants WHERE Email = ?', [attendantEmail]);
+  if (existingAttendant.length === 0) {
+    const gate = await query('SELECT GateID FROM TollGates WHERE GateName = ?', ['Shimabala Toll Plaza']);
+    const attendantHash = await bcrypt.hash('Attendant@2026', 12);
+    await query(
+      'INSERT INTO Attendants (EmployeeNumber, FirstName, LastName, Email, PasswordHash, PhoneNumber, AssignedGateID) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['NRFA-ATT-001', 'Mutale', 'Banda', attendantEmail, attendantHash, '+260966000001', gate[0]?.GateID || null]
+    );
+    console.log('  ✅ Toll attendant: attendant@nrfa.gov.zm / Attendant@2026 (Shimabala Toll Plaza)');
+  } else {
+    console.log('  ⏭️  Toll attendant already exists');
+  }
+
   // ── SEED DEMO USER ──
   const demoEmail = 'demo@avtpp.zm';
   const existingUser = await query('SELECT UserID FROM Users WHERE Email = ?', [demoEmail]);

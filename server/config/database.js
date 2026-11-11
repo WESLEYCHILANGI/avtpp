@@ -105,12 +105,17 @@ async function ensureColumns(conn) {
     // Soft-delete flag so a vehicle with toll history can be removed from the
     // user's view without deleting the (financial) transaction records.
     'ALTER TABLE Vehicles ADD COLUMN IsActive TINYINT(1) NOT NULL DEFAULT 1',
+    // Attendant attribution: the attendant/shift on duty at the gate when an
+    // online (wallet) toll was charged. NULL when no attendant was on duty.
+    'ALTER TABLE Transactions ADD COLUMN AttendantID INT DEFAULT NULL',
+    'ALTER TABLE Transactions ADD COLUMN ShiftID INT DEFAULT NULL',
+    'ALTER TABLE Transactions ADD INDEX idx_tx_shift (ShiftID)',
   ];
   for (const sql of statements) {
     try {
       await conn.query(sql);
     } catch (err) {
-      if (err.code !== 'ER_DUP_FIELDNAME') {
+      if (err.code !== 'ER_DUP_FIELDNAME' && err.code !== 'ER_DUP_KEYNAME') {
         console.log('ℹ️  ensureColumns:', err.code || err.message);
       }
     }

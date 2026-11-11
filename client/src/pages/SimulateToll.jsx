@@ -1,12 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
+import './motorist.css';
 
 export default function SimulateToll() {
   const [vehicles, setVehicles] = useState([]);
   const [gates, setGates] = useState([]);
-  const [mode, setMode] = useState('self'); // 'self' = my vehicle, 'gate' = plate scan
   const [vehicleId, setVehicleId] = useState('');
-  const [plate, setPlate] = useState('');
   const [gateId, setGateId] = useState('');
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
@@ -29,12 +28,6 @@ export default function SimulateToll() {
     loadData();
   }, [loadData]);
 
-  const switchMode = (next) => {
-    setMode(next);
-    setResult(null);
-    setError('');
-  };
-
   const handleProcess = async (e) => {
     e.preventDefault();
     setError('');
@@ -42,9 +35,8 @@ export default function SimulateToll() {
     setProcessing(true);
 
     try {
-      const res = mode === 'gate'
-        ? await api.gateTrigger({ licencePlate: plate.trim(), gateId: parseInt(gateId) })
-        : await api.post('/toll/process', { vehicleId: parseInt(vehicleId), gateId: parseInt(gateId) });
+      // Road users can only pass their own registered vehicles through a gate.
+      const res = await api.post('/toll/process', { vehicleId: parseInt(vehicleId), gateId: parseInt(gateId) });
       setResult(res.data);
     } catch (err) {
       if (err.data) {
@@ -57,80 +49,42 @@ export default function SimulateToll() {
     }
   };
 
-  const canSubmit = mode === 'gate' ? (plate.trim() && gateId) : (vehicleId && gateId);
+  const canSubmit = vehicleId && gateId;
 
   if (loading) return <div className="loading-spinner"><div className="spinner"></div></div>;
 
   return (
-    <div style={{ maxWidth: '600px', margin: '0 auto' }}>
-      <div className="alert alert-info" style={{ marginBottom: '16px' }}>
-        <strong>Toll Simulation</strong> — choose <strong>My Vehicle</strong> (self-service) or <strong>Gate Scan</strong> (reads a plate at the barrier).
+    <div className="mo-page" style={{ maxWidth: '640px', gap: 0 }}>
+      <div className="page-head">
+        <div>
+          <h2>Simulate toll</h2>
+          <p>Drive a vehicle through a toll gate and see the wallet charge</p>
+        </div>
       </div>
 
-      {/* Mode toggle */}
-      <div className="card" style={{ marginBottom: '16px' }}>
-        <div className="card-body" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'self' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => switchMode('self')}
-            id="mode-self-btn"
-          >
-            My Vehicle
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'gate' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => switchMode('gate')}
-            id="mode-gate-btn"
-          >
-            Gate Scan (licence plate)
-          </button>
-        </div>
+      <div className="alert alert-info" style={{ marginBottom: '16px' }}>
+        <strong>Toll Simulation</strong> — pass one of your registered vehicles through a toll gate.
       </div>
 
       <div className="card">
         <div className="card-header">
-          <h3>{mode === 'gate' ? 'Simulate Gate Scan' : 'Simulate Toll Passage'}</h3>
+          <h3>Simulate Toll Passage</h3>
         </div>
         <div className="card-body">
           {error && <div className="alert alert-danger">{error}</div>}
 
           <form onSubmit={handleProcess}>
-            {mode === 'gate' ? (
-              <div className="form-group">
-                <label>Licence Plate Detected at Gate</label>
-                <input
-                  className="form-input"
-                  list="known-plates"
-                  placeholder="e.g. BAA 1234 ZM"
-                  value={plate}
-                  onChange={(e) => setPlate(e.target.value)}
-                  required
-                  id="plate-input"
-                  style={{ textTransform: 'uppercase' }}
-                />
-                <datalist id="known-plates">
-                  {vehicles.map(v => <option key={v.VehicleID} value={v.LicencePlate} />)}
-                </datalist>
-                <p style={{ fontSize: '0.78rem', color: 'var(--gray-400)', marginTop: '6px' }}>
-                  The system resolves the plate to its registered owner and deducts automatically.
-                  Try an unknown plate to see an unregistered-vehicle rejection.
-                </p>
-              </div>
-            ) : (
-              <div className="form-group">
-                <label>Select Vehicle</label>
-                <select className="form-select" value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} required>
-                  <option value="">— Choose a registered vehicle —</option>
-                  {vehicles.map(v => (
-                    <option key={v.VehicleID} value={v.VehicleID}>
-                      {v.LicencePlate} — {v.Make} {v.Model} ({v.VehicleClass.replace('Class', 'C').replace('_', ' ')})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div className="form-group">
+              <label>Select Vehicle</label>
+              <select className="form-select" value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} required>
+                <option value="">— Choose a registered vehicle —</option>
+                {vehicles.map(v => (
+                  <option key={v.VehicleID} value={v.VehicleID}>
+                    {v.LicencePlate} — {v.Make} {v.Model} ({v.VehicleClass.replace('Class', 'C').replace('_', ' ')})
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <div className="form-group">
               <label>Select Toll Gate</label>
@@ -147,7 +101,7 @@ export default function SimulateToll() {
             <button type="submit" className="btn btn-primary btn-full btn-lg" disabled={processing || !canSubmit} id="process-toll-btn">
               {processing
                 ? 'Processing Toll...'
-                : mode === 'gate' ? 'Trigger Gate Scan' : 'Process Toll Payment'}
+                : 'Process Toll Payment'}
             </button>
           </form>
 
@@ -166,31 +120,23 @@ export default function SimulateToll() {
                   </div>
                 </div>
               ) : (
-                <div style={{ background: 'var(--success-100)', border: '1px solid var(--success-400)', borderRadius: 'var(--radius-md)', padding: '20px' }}>
-                  <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-                    <h3 style={{ color: 'var(--success-600)' }}>Toll Processed</h3>
-                    <p style={{ color: 'var(--gray-600)', fontSize: '0.85rem' }}>Barrier: RAISED</p>
+                <div className="receipt-card" style={{ padding: '24px 20px 20px', gap: '18px' }}>
+                  <div className="receipt-head">
+                    <div className="receipt-mark ok">
+                      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
+                    </div>
+                    <h3 style={{ margin: 0, fontSize: '16px', color: 'var(--ok-fg)' }}>Toll Processed</h3>
+                    <p style={{ margin: 0, color: 'var(--muted)', fontSize: '13px' }}>Barrier: RAISED</p>
                   </div>
-                  <div style={{ background: 'white', borderRadius: 'var(--radius-sm)', padding: '16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ color: 'var(--gray-500)' }}>Gate</span>
-                      <span style={{ fontWeight: 600 }}>{result.transaction?.gate}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ color: 'var(--gray-500)' }}>Vehicle</span>
-                      <span style={{ fontWeight: 600 }}>{result.transaction?.vehicle}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ color: 'var(--gray-500)' }}>Amount</span>
-                      <span style={{ fontWeight: 700, color: 'var(--danger-600)' }}>-K{result.transaction?.amount?.toFixed(2)}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--gray-500)' }}>New Balance</span>
-                      <span style={{ fontWeight: 800, color: 'var(--success-600)' }}>K{result.transaction?.newBalance?.toFixed(2)}</span>
-                    </div>
-                    <div style={{ textAlign: 'center', marginTop: '8px', fontSize: '0.78rem', color: 'var(--gray-400)' }}>
-                      Processed in {result.processingTimeMs}ms
-                    </div>
+                  <div className="receipt-rule" />
+                  <dl className="receipt-dl">
+                    <div><dt>Gate</dt><dd>{result.transaction?.gate}</dd></div>
+                    <div><dt>Vehicle</dt><dd className="mono">{result.transaction?.vehicle}</dd></div>
+                    <div><dt>Amount</dt><dd className="mono" style={{ color: 'var(--bad-fg)' }}>-K{result.transaction?.amount?.toFixed(2)}</dd></div>
+                    <div><dt>New Balance</dt><dd className="mono" style={{ color: 'var(--ok-fg)' }}>K{result.transaction?.newBalance?.toFixed(2)}</dd></div>
+                  </dl>
+                  <div style={{ textAlign: 'center', fontSize: '12px', color: 'var(--muted)' }}>
+                    Processed in {result.processingTimeMs}ms
                   </div>
                 </div>
               )}

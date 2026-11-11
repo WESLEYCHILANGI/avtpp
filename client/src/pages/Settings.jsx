@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import './motorist.css';
 
 // Downscale a chosen image to a square data URL so it stays small in the DB.
 function fileToDataURL(file, size = 256) {
@@ -29,11 +30,11 @@ function fileToDataURL(file, size = 256) {
 
 function Section({ title, description, children }) {
   return (
-    <div className="card" style={{ marginBottom: '20px' }}>
+    <div className="card" style={{ marginBottom: '16px' }}>
       <div className="card-header">
         <div>
           <h3>{title}</h3>
-          {description && <p style={{ color: 'var(--gray-500)', fontSize: '0.8rem', marginTop: '2px' }}>{description}</p>}
+          {description && <p className="card-subtitle" style={{ marginTop: '2px' }}>{description}</p>}
         </div>
       </div>
       <div className="card-body">{children}</div>
@@ -162,7 +163,14 @@ export default function Settings() {
   };
 
   return (
-    <div style={{ maxWidth: '720px' }}>
+    <div className="mo-page narrow">
+      <div className="page-head">
+        <div>
+          <h2>Account</h2>
+          <p>Profile, security and wallet preferences</p>
+        </div>
+      </div>
+
       {/* Profile picture */}
       <Section title="Profile Picture" description="Shown beside your name across the platform.">
         <Notice msg={picMsg} />

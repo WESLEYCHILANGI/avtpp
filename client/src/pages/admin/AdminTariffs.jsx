@@ -79,12 +79,10 @@ export default function AdminTariffs() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="page-head">
         <div>
-          <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--gray-900)' }}>Tariff Rate Management</h2>
-          <p style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>
-            {tariffs.length} tariff{tariffs.length !== 1 ? 's' : ''} across {gateNames.length} gate{gateNames.length !== 1 ? 's' : ''}
-          </p>
+          <div className="eyebrow">{tariffs.length} tariff{tariffs.length !== 1 ? 's' : ''} across {gateNames.length} gate{gateNames.length !== 1 ? 's' : ''}</div>
+          <h2>Tariff rates</h2>
         </div>
         <select className="form-select" value={filterGate} onChange={(e) => setFilterGate(e.target.value)}
           style={{ minWidth: '220px', padding: '8px 12px', fontSize: '0.85rem' }}>

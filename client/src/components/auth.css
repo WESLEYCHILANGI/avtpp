@@ -1,0 +1,25 @@
+/* Auth screen extras — complements the .auth-* rules in App.css (TEMPLATE THEME v3). */
+.auth-form .alert { margin: 0; }
+.auth-form.auth-form-wide { max-width: 440px; }
+.auth-form .auth-label-row { margin-bottom: 6px; }
+.auth-form .auth-label-row label { margin-bottom: 0; }
+.auth-form .auth-forgot-row { margin-top: -12px; text-align: right; font-size: 13px; font-weight: 500; }
+
+.auth-linkbtn {
+  background: none; border: 0; padding: 0; margin: 0;
+  font: inherit; font-size: 13px; font-weight: 500; color: var(--accent-ink); cursor: pointer;
+}
+.auth-linkbtn:hover { color: var(--accent-hover); text-decoration: underline; }
+.auth-linkbtn:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 4px; }
+
+.auth-note { margin: -8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--subtle); color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+
+.auth-alt { margin: 0; font-size: 14px; color: var(--muted); text-align: center; }
+.auth-alt a { font-weight: 600; }
+.auth-alt.quiet { font-size: 13px; }
+.auth-alt.quiet a { font-weight: 500; color: var(--muted); }
+.auth-alt.quiet a:hover { color: var(--ink); }
+.auth-alt .sep { margin: 0 8px; color: var(--field); }
+
+.auth-clockout strong { display: block; }
+.auth-clockout p { margin: 6px 0 0; font-size: 13px; }

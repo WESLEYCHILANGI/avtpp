@@ -3,8 +3,25 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const { query } = require('../config/database');
 const { authenticateAdmin } = require('../middleware/adminAuth');
+const { normalizeEmail } = require('../utils/normalize');
+const { processGateScan } = require('./toll');
+const { SHIFT_SUMMARY_SQL, formatShift, closeShift, closeStaleShifts, IDLE_HOURS } = require('../utils/shifts');
 
 router.use(authenticateAdmin);
+
+// ── POST /api/admin/gate-simulator ──
+// Emulates a roadside device reading a plate at a gate. The scan runs on the
+// server under the administrator's session, so the gate device key never
+// leaves the server.
+router.post('/gate-simulator', async (req, res) => {
+  try {
+    const result = await processGateScan(req.body.licencePlate, req.body.gateId);
+    res.status(result.code).json(result.body);
+  } catch (err) {
+    console.error('Gate simulator error:', err);
+    res.status(500).json({ error: 'Toll processing failed.' });
+  }
+});
 
 // ── GET /api/admin/dashboard ──
 // FR09: System-wide summary stats
@@ -40,7 +57,32 @@ router.get('/dashboard', async (req, res) => {
        ORDER BY t.TransactionDateTime DESC LIMIT 10`
     );
 
+    await closeStaleShifts();
+    const attendantStats = await query(
+      `SELECT (SELECT COUNT(*) FROM Attendants WHERE IsActive = TRUE) AS active,
+              (SELECT COUNT(DISTINCT AttendantID) FROM Shifts WHERE ClockOut IS NULL) AS onDuty,
+              (SELECT COALESCE(SUM(Amount), 0) FROM Transactions
+                WHERE AttendantID IS NOT NULL AND Status = 'Completed' AND DATE(TransactionDateTime) = CURDATE()) AS onlineToday,
+              (SELECT COALESCE(SUM(Amount), 0) FROM CashTolls
+                WHERE Status = 'Confirmed' AND DATE(ResolvedAt) = CURDATE()) AS cashToday,
+              (SELECT COUNT(*) FROM Transactions WHERE Status = 'Failed' AND DATE(TransactionDateTime) = CURDATE()) AS declinedToday,
+              (SELECT COUNT(*) FROM CashTolls WHERE Status IN ('Initiated', 'Processing')) AS pendingCash`
+    );
+    const onlineToday = parseFloat(attendantStats[0].onlineToday);
+    const cashToday = parseFloat(attendantStats[0].cashToday);
+
     res.json({
+      attendants: {
+        active: attendantStats[0].active,
+        onDuty: attendantStats[0].onDuty,
+        onlineToday,
+        cashToday,
+        collectedToday: onlineToday + cashToday,
+      },
+      attention: {
+        declinedToday: Number(attendantStats[0].declinedToday),
+        pendingCash: Number(attendantStats[0].pendingCash),
+      },
       users: { total: totalUsers[0].count, active: activeUsers[0].count },
       vehicles: { total: totalVehicles[0].count },
       gates: { active: totalGates[0].count },
@@ -195,6 +237,366 @@ router.put('/tariffs/:id', async (req, res) => {
   }
 });
 
+// ── TOLL ATTENDANTS ──
+router.get('/attendants', async (req, res) => {
+  try {
+    await closeStaleShifts();
+    const attendants = await query(
+      `SELECT a.AttendantID, a.EmployeeNumber, a.FirstName, a.LastName, a.Email, a.PhoneNumber,
+              a.AssignedGateID, g.GateName, a.IsActive, a.DateCreated, a.LastLogin,
+              (SELECT s.ShiftID FROM Shifts s WHERE s.AttendantID = a.AttendantID AND s.ClockOut IS NULL ORDER BY s.ClockIn DESC LIMIT 1) AS OpenShiftID,
+              (SELECT s.ClockIn FROM Shifts s WHERE s.AttendantID = a.AttendantID AND s.ClockOut IS NULL ORDER BY s.ClockIn DESC LIMIT 1) AS OnShiftSince,
+              (SELECT COALESCE(SUM(t.Amount), 0) FROM Transactions t
+                WHERE t.AttendantID = a.AttendantID AND t.Status = 'Completed' AND DATE(t.TransactionDateTime) = CURDATE()) AS OnlineToday,
+              (SELECT COALESCE(SUM(c.Amount), 0) FROM CashTolls c
+                WHERE c.AttendantID = a.AttendantID AND c.Status = 'Confirmed' AND DATE(c.ResolvedAt) = CURDATE()) AS CashToday
+       FROM Attendants a
+       LEFT JOIN TollGates g ON g.GateID = a.AssignedGateID
+       ORDER BY a.IsActive DESC, a.LastName, a.FirstName`
+    );
+    res.json({
+      attendants: attendants.map(a => {
+        const online = parseFloat(a.OnlineToday) || 0;
+        const cash = parseFloat(a.CashToday) || 0;
+        return { ...a, OnlineToday: online, CashToday: cash, CollectedToday: online + cash };
+      }),
+    });
+  } catch (err) {
+    console.error('Get attendants error:', err);
+    res.status(500).json({ error: 'Failed to retrieve attendants.' });
+  }
+});
+
+router.post('/attendants', async (req, res) => {
+  try {
+    const { firstName, lastName, phone, employeeNumber, password } = req.body;
+    const email = normalizeEmail(req.body.email);
+    const gateId = req.body.gateId ? parseInt(req.body.gateId) : null;
+    if (!firstName || !lastName || !email || !phone || !employeeNumber || !password || !gateId) {
+      return res.status(400).json({ error: 'All attendant fields, including the assigned gate, are required.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+    const gate = await query('SELECT GateID FROM TollGates WHERE GateID = ?', [gateId]);
+    if (gate.length === 0) return res.status(400).json({ error: 'Assigned toll gate does not exist.' });
+    const dup = await query('SELECT AttendantID FROM Attendants WHERE LOWER(Email) = ? OR EmployeeNumber = ?',
+      [email, String(employeeNumber).trim()]);
+    if (dup.length > 0) {
+      return res.status(409).json({ error: 'An attendant with this email or employee number already exists.' });
+    }
+    const hash = await bcrypt.hash(password, 12);
+    const result = await query(
+      'INSERT INTO Attendants (EmployeeNumber, FirstName, LastName, Email, PasswordHash, PhoneNumber, AssignedGateID) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [String(employeeNumber).trim(), firstName.trim(), lastName.trim(), email, hash, phone.trim(), gateId]
+    );
+    res.status(201).json({ message: 'Toll attendant created.', attendantId: result.insertId });
+  } catch (err) {
+    console.error('Create attendant error:', err);
+    res.status(500).json({ error: 'Failed to create attendant.' });
+  }
+});
+
+router.put('/attendants/:id', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    const existing = await query('SELECT * FROM Attendants WHERE AttendantID = ?', [id]);
+    if (existing.length === 0) return res.status(404).json({ error: 'Attendant not found.' });
+    const cur = existing[0];
+
+    const firstName = req.body.firstName?.trim() || cur.FirstName;
+    const lastName = req.body.lastName?.trim() || cur.LastName;
+    const phone = req.body.phone?.trim() || cur.PhoneNumber;
+    const gateId = req.body.gateId !== undefined ? (req.body.gateId ? parseInt(req.body.gateId) : null) : cur.AssignedGateID;
+    const isActive = req.body.isActive !== undefined ? Boolean(req.body.isActive) : Boolean(cur.IsActive);
+    if (gateId) {
+      const gate = await query('SELECT GateID FROM TollGates WHERE GateID = ?', [gateId]);
+      if (gate.length === 0) return res.status(400).json({ error: 'Assigned toll gate does not exist.' });
+    }
+
+    await query(
+      'UPDATE Attendants SET FirstName = ?, LastName = ?, PhoneNumber = ?, AssignedGateID = ?, IsActive = ? WHERE AttendantID = ?',
+      [firstName, lastName, phone, gateId, isActive, id]
+    );
+
+    // Deactivating an attendant, or moving them to another gate, ends any open
+    // shift: the shift belongs to the gate it was started at.
+    let shiftClosed = false;
+    if (!isActive || gateId !== cur.AssignedGateID) {
+      const open = await query('SELECT ShiftID FROM Shifts WHERE AttendantID = ? AND ClockOut IS NULL', [id]);
+      for (const s of open) { if (await closeShift(s.ShiftID, 'Admin')) shiftClosed = true; }
+    }
+    res.json({ message: 'Attendant updated.' + (shiftClosed ? ' Their open shift was clocked out.' : ''), shiftClosed });
+  } catch (err) {
+    console.error('Update attendant error:', err);
+    res.status(500).json({ error: 'Failed to update attendant.' });
+  }
+});
+
+router.put('/attendants/:id/reset-password', async (req, res) => {
+  try {
+    const { newPassword } = req.body;
+    if (!newPassword || newPassword.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+    const hash = await bcrypt.hash(newPassword, 12);
+    const result = await query(
+      'UPDATE Attendants SET PasswordHash = ?, FailedLoginAttempts = 0, LockedUntil = NULL WHERE AttendantID = ?',
+      [hash, parseInt(req.params.id)]
+    );
+    if (result.affectedRows === 0) return res.status(404).json({ error: 'Attendant not found.' });
+    res.json({ message: 'Attendant password reset.' });
+  } catch (err) {
+    console.error('Reset attendant password error:', err);
+    res.status(500).json({ error: 'Failed to reset password.' });
+  }
+});
+
+// ── ATTENDANT SHIFTS (clock-in / clock-out log) ──
+router.get('/shifts', async (req, res) => {
+  try {
+    await closeStaleShifts();
+    const { dateFrom, dateTo, attendantId, gateId, status } = req.query;
+    let sql = `${SHIFT_SUMMARY_SQL} WHERE 1=1`;
+    const params = [];
+    if (dateFrom) { sql += ' AND s.ClockIn >= ?'; params.push(dateFrom); }
+    if (dateTo) { sql += ' AND s.ClockIn <= ?'; params.push(dateTo + ' 23:59:59'); }
+    if (attendantId) { sql += ' AND s.AttendantID = ?'; params.push(parseInt(attendantId)); }
+    if (gateId) { sql += ' AND s.GateID = ?'; params.push(parseInt(gateId)); }
+    if (status === 'open') sql += ' AND s.ClockOut IS NULL';
+    if (status === 'closed') sql += ' AND s.ClockOut IS NOT NULL';
+    sql += ' ORDER BY s.ClockIn DESC LIMIT 500';
+
+    const shifts = (await query(sql, params)).map(formatShift);
+    const totals = shifts.reduce((t, s) => ({
+      shifts: t.shifts + 1,
+      open: t.open + (s.isOpen ? 1 : 0),
+      minutes: t.minutes + (s.durationMinutes || 0),
+      completed: t.completed + s.completedCount,
+      online: t.online + s.onlineCollected,
+      cash: t.cash + s.cashCollected,
+      collected: t.collected + s.collected,
+    }), { shifts: 0, open: 0, minutes: 0, completed: 0, online: 0, cash: 0, collected: 0 });
+    res.json({ shifts, totals, idleHours: IDLE_HOURS });
+  } catch (err) {
+    console.error('Get shifts error:', err);
+    res.status(500).json({ error: 'Failed to retrieve shifts.' });
+  }
+});
+
+router.post('/shifts/:id/clock-out', async (req, res) => {
+  try {
+    const closed = await closeShift(parseInt(req.params.id), 'Admin');
+    if (!closed) return res.status(409).json({ error: 'Shift not found or already clocked out.' });
+    res.json({ message: 'Attendant clocked out.' });
+  } catch (err) {
+    console.error('Admin clock-out error:', err);
+    res.status(500).json({ error: 'Failed to clock out shift.' });
+  }
+});
+
+// ── DAILY COLLECTIONS BY ATTENDANT ──
+// One row per attendant per day (the day a shift was clocked in), summing that
+// attendant's shifts: hours worked and the tolls they confirmed.
+router.get('/attendant-collections', async (req, res) => {
+  try {
+    await closeStaleShifts();
+    const { dateFrom, dateTo, gateId } = req.query;
+    let inner = `${SHIFT_SUMMARY_SQL} WHERE 1=1`;
+    const params = [];
+    if (dateFrom) { inner += ' AND s.ClockIn >= ?'; params.push(dateFrom); }
+    if (dateTo) { inner += ' AND s.ClockIn <= ?'; params.push(dateTo + ' 23:59:59'); }
+    if (gateId) { inner += ' AND s.GateID = ?'; params.push(parseInt(gateId)); }
+
+    const rows = await query(
+      `SELECT DATE_FORMAT(x.ClockIn, '%Y-%m-%d') AS day, x.AttendantID, x.FirstName, x.LastName, x.EmployeeNumber,
+              GROUP_CONCAT(DISTINCT x.GateName ORDER BY x.GateName SEPARATOR ', ') AS gates,
+              COUNT(*) AS shifts, MIN(x.ClockIn) AS firstClockIn, MAX(x.ClockOut) AS lastClockOut,
+              SUM(x.ClockOut IS NULL) AS openShifts,
+              SUM(x.durationMinutes) AS minutesWorked,
+              SUM(x.onlineCount) AS onlineCount, SUM(x.onlineCollected) AS onlineCollected,
+              SUM(x.cashCount) AS cashCount, SUM(x.cashCollected) AS cashCollected,
+              SUM(x.failedCount) AS failedCount, SUM(x.cancelledCount) AS cancelledCount
+       FROM (${inner}) x
+       GROUP BY DATE_FORMAT(x.ClockIn, '%Y-%m-%d'), x.AttendantID, x.FirstName, x.LastName, x.EmployeeNumber
+       ORDER BY day DESC, x.LastName, x.FirstName`,
+      params
+    );
+    const collections = rows.map(r => {
+      const onlineCollected = parseFloat(r.onlineCollected) || 0;
+      const cashCollected = parseFloat(r.cashCollected) || 0;
+      return {
+        ...r,
+        shifts: Number(r.shifts), openShifts: Number(r.openShifts), minutesWorked: Number(r.minutesWorked),
+        onlineCount: Number(r.onlineCount), cashCount: Number(r.cashCount),
+        completedCount: Number(r.onlineCount) + Number(r.cashCount),
+        failedCount: Number(r.failedCount), cancelledCount: Number(r.cancelledCount),
+        onlineCollected, cashCollected, collected: onlineCollected + cashCollected,
+      };
+    });
+    const total = collections.reduce((t, r) => t + r.collected, 0);
+    const online = collections.reduce((t, r) => t + r.onlineCollected, 0);
+    const cash = collections.reduce((t, r) => t + r.cashCollected, 0);
+    res.json({ collections, total, online, cash });
+  } catch (err) {
+    console.error('Attendant collections error:', err);
+    res.status(500).json({ error: 'Failed to retrieve attendant collections.' });
+  }
+});
+
+// ── TRANSACTION LOG (wallet + cash, read-only) ──
+// One list across both payment methods for the operator Transactions screen.
+const TX_LOG_SQL = `
+  SELECT 'wallet' AS method, t.TransactionID AS refId,
+         CONCAT('TX-', LPAD(t.TransactionID, 6, '0')) AS receipt,
+         t.TransactionDateTime AS at, v.LicencePlate AS plate, v.VehicleClass AS vehicleClass,
+         v.Make AS make, v.Model AS model, t.GateID AS gateId, g.GateName AS gateName, g.Province AS province,
+         t.Amount AS amount,
+         CASE t.Status WHEN 'Completed' THEN 'Paid' WHEN 'Failed' THEN 'Declined' ELSE 'Pending' END AS status,
+         t.BalanceAfter AS balanceAfter, CONCAT(u.FirstName, ' ', u.LastName) AS owner,
+         t.AttendantID AS attendantId, CONCAT(a.FirstName, ' ', a.LastName) AS attendant,
+         NULL AS amountReceived, NULL AS note
+  FROM Transactions t
+  JOIN Vehicles v ON v.VehicleID = t.VehicleID
+  JOIN Users u ON u.UserID = v.UserID
+  JOIN TollGates g ON g.GateID = t.GateID
+  LEFT JOIN Attendants a ON a.AttendantID = t.AttendantID
+  UNION ALL
+  SELECT 'cash', c.CashTollID,
+         COALESCE(c.ReceiptNumber, CONCAT('CT-', LPAD(c.CashTollID, 6, '0'))),
+         COALESCE(c.ResolvedAt, c.InitiatedAt), c.LicencePlate, c.VehicleClass,
+         v.Make, v.Model, c.GateID, g.GateName, g.Province,
+         c.Amount,
+         CASE c.Status WHEN 'Confirmed' THEN 'Paid' WHEN 'Cancelled' THEN 'Cancelled' ELSE 'Awaiting cash' END,
+         NULL, CASE WHEN u.UserID IS NULL THEN NULL ELSE CONCAT(u.FirstName, ' ', u.LastName) END,
+         c.AttendantID, CONCAT(a.FirstName, ' ', a.LastName),
+         c.AmountReceived, c.Note
+  FROM CashTolls c
+  JOIN TollGates g ON g.GateID = c.GateID
+  JOIN Attendants a ON a.AttendantID = c.AttendantID
+  LEFT JOIN Vehicles v ON v.VehicleID = c.VehicleID
+  LEFT JOIN Users u ON u.UserID = v.UserID
+`;
+
+router.get('/transactions', async (req, res) => {
+  try {
+    const { q, dateFrom, dateTo, gateId, method, status } = req.query;
+    const lim = Math.min(Math.max(parseInt(req.query.limit) || 25, 1), 100);
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const off = (page - 1) * lim;
+
+    let where = ' WHERE 1=1';
+    const params = [];
+    if (q && String(q).trim()) {
+      const like = `%${String(q).trim().toUpperCase().replace(/\s+/g, ' ')}%`;
+      where += ' AND (UPPER(x.plate) LIKE ? OR UPPER(x.receipt) LIKE ?)';
+      params.push(like, like);
+    }
+    if (dateFrom) { where += ' AND x.at >= ?'; params.push(dateFrom); }
+    if (dateTo) { where += ' AND x.at <= ?'; params.push(`${dateTo} 23:59:59`); }
+    if (gateId) { where += ' AND x.gateId = ?'; params.push(parseInt(gateId)); }
+    if (method === 'wallet' || method === 'cash') { where += ' AND x.method = ?'; params.push(method); }
+    if (['Paid', 'Declined', 'Awaiting cash', 'Cancelled'].includes(status)) { where += ' AND x.status = ?'; params.push(status); }
+
+    const count = await query(`SELECT COUNT(*) AS total FROM (${TX_LOG_SQL}) x${where}`, params);
+    const rows = await query(
+      `SELECT * FROM (${TX_LOG_SQL}) x${where} ORDER BY x.at DESC, x.refId DESC LIMIT ${lim} OFFSET ${off}`,
+      params
+    );
+    const total = Number(count[0].total);
+    res.json({
+      transactions: rows.map(r => ({
+        ...r,
+        amount: parseFloat(r.amount) || 0,
+        balanceAfter: r.balanceAfter != null ? parseFloat(r.balanceAfter) : null,
+        amountReceived: r.amountReceived != null ? parseFloat(r.amountReceived) : null,
+      })),
+      pagination: { page, limit: lim, total, totalPages: Math.max(1, Math.ceil(total / lim)) },
+    });
+  } catch (err) {
+    console.error('Transaction log error:', err);
+    res.status(500).json({ error: 'Failed to load transactions.' });
+  }
+});
+
+// ── Analytics helpers ──
+// Day-by-day wallet and cash revenue for a date range (default: the last 30
+// days ending today). Every day in the range is present, so charts have no gaps.
+async function dailySeries({ dateFrom, dateTo, gateId }) {
+  const [{ today }] = await query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(dateTo || '') ? dateTo : today;
+  let from = /^\d{4}-\d{2}-\d{2}$/.test(dateFrom || '') ? dateFrom : null;
+  if (!from) {
+    const d = new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 29); from = iso(d);
+  }
+  // Cap at one year of daily points.
+  const maxFrom = new Date(`${to}T00:00:00Z`); maxFrom.setUTCDate(maxFrom.getUTCDate() - 365);
+  if (new Date(`${from}T00:00:00Z`) < maxFrom) from = iso(maxFrom);
+
+  const gateSql = gateId ? ' AND GateID = ?' : '';
+  const gateParam = gateId ? [parseInt(gateId)] : [];
+  const wallet = await query(
+    `SELECT DATE_FORMAT(TransactionDateTime, '%Y-%m-%d') AS day,
+            SUM(CASE WHEN Status = 'Completed' THEN Amount ELSE 0 END) AS walletRevenue,
+            SUM(Status = 'Completed') AS completed, SUM(Status = 'Failed') AS failed
+     FROM Transactions
+     WHERE TransactionDateTime >= ? AND TransactionDateTime <= ?${gateSql}
+     GROUP BY day`,
+    [from, `${to} 23:59:59`, ...gateParam]
+  );
+  const cash = await query(
+    `SELECT DATE_FORMAT(ResolvedAt, '%Y-%m-%d') AS day, SUM(Amount) AS cashRevenue, COUNT(*) AS cashCount
+     FROM CashTolls
+     WHERE Status = 'Confirmed' AND ResolvedAt >= ? AND ResolvedAt <= ?${gateSql}
+     GROUP BY day`,
+    [from, `${to} 23:59:59`, ...gateParam]
+  );
+  const byDay = new Map();
+  for (let d = new Date(`${from}T00:00:00Z`); iso(d) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+    byDay.set(iso(d), { day: iso(d), walletRevenue: 0, cashRevenue: 0, completed: 0, failed: 0, cashCount: 0 });
+  }
+  for (const w of wallet) {
+    const row = byDay.get(w.day);
+    if (row) Object.assign(row, { walletRevenue: parseFloat(w.walletRevenue) || 0, completed: Number(w.completed), failed: Number(w.failed) });
+  }
+  for (const c of cash) {
+    const row = byDay.get(c.day);
+    if (row) Object.assign(row, { cashRevenue: parseFloat(c.cashRevenue) || 0, cashCount: Number(c.cashCount) });
+  }
+  return { from, to, days: [...byDay.values()] };
+}
+
+// Online (wallet, credited while on duty) and cash collections per attendant.
+async function collectionsByAttendant({ dateFrom, dateTo, gateId }) {
+  const where = (dateCol) => {
+    let sql = ''; const p = [];
+    if (dateFrom) { sql += ` AND ${dateCol} >= ?`; p.push(dateFrom); }
+    if (dateTo) { sql += ` AND ${dateCol} <= ?`; p.push(dateTo + ' 23:59:59'); }
+    if (gateId) { sql += ' AND x.GateID = ?'; p.push(parseInt(gateId)); }
+    return { sql, p };
+  };
+  const w = where('x.TransactionDateTime');
+  const c = where('x.ResolvedAt');
+  const online = await query(
+    `SELECT x.AttendantID, COUNT(*) AS n, SUM(x.Amount) AS amount FROM Transactions x
+     WHERE x.AttendantID IS NOT NULL AND x.Status = 'Completed'${w.sql} GROUP BY x.AttendantID`, w.p);
+  const cash = await query(
+    `SELECT x.AttendantID, COUNT(*) AS n, SUM(x.Amount) AS amount FROM CashTolls x
+     WHERE x.Status = 'Confirmed'${c.sql} GROUP BY x.AttendantID`, c.p);
+  const people = await query('SELECT AttendantID, FirstName, LastName, EmployeeNumber FROM Attendants');
+  const rows = new Map(people.map(a => [a.AttendantID, {
+    attendantId: a.AttendantID, name: `${a.FirstName} ${a.LastName}`, employeeNumber: a.EmployeeNumber,
+    onlineCount: 0, online: 0, cashCount: 0, cash: 0,
+  }]));
+  for (const o of online) { const r = rows.get(o.AttendantID); if (r) { r.onlineCount = Number(o.n); r.online = parseFloat(o.amount) || 0; } }
+  for (const k of cash) { const r = rows.get(k.AttendantID); if (r) { r.cashCount = Number(k.n); r.cash = parseFloat(k.amount) || 0; } }
+  return [...rows.values()]
+    .map(r => ({ ...r, total: r.online + r.cash }))
+    .filter(r => r.total > 0)
+    .sort((a, b) => b.total - a.total);
+}
+
 // ── REPORTS (UC09) ──
 router.get('/reports', async (req, res) => {
   try {
@@ -238,10 +640,40 @@ router.get('/reports', async (req, res) => {
     const totalRevenue = revenueByGate.reduce((sum, g) => sum + parseFloat(g.revenue), 0);
     const totalTransactions = revenueByGate.reduce((sum, g) => sum + g.transactionCount, 0);
 
+    // Cash tolls collected by attendants (kept separate from the wallet
+    // figures above so existing report totals are unchanged).
+    let cashSql = `
+      SELECT g.GateName, COUNT(*) AS cashCount, COALESCE(SUM(c.Amount), 0) AS cashRevenue
+      FROM CashTolls c JOIN TollGates g ON g.GateID = c.GateID
+      WHERE c.Status = 'Confirmed'
+    `;
+    const cashParams = [];
+    if (dateFrom) { cashSql += ' AND c.ResolvedAt >= ?'; cashParams.push(dateFrom); }
+    if (dateTo) { cashSql += ' AND c.ResolvedAt <= ?'; cashParams.push(dateTo + ' 23:59:59'); }
+    if (gateId) { cashSql += ' AND c.GateID = ?'; cashParams.push(parseInt(gateId)); }
+    cashSql += ' GROUP BY g.GateID, g.GateName ORDER BY cashRevenue DESC';
+    const cashByGate = (await query(cashSql, cashParams)).map(r => ({ ...r, cashRevenue: parseFloat(r.cashRevenue) }));
+    const cashRevenue = cashByGate.reduce((s, g) => s + g.cashRevenue, 0);
+    const cashTransactions = cashByGate.reduce((s, g) => s + Number(g.cashCount), 0);
+
+    const daily = await dailySeries({ dateFrom, dateTo, gateId });
+    const byAttendant = await collectionsByAttendant({ dateFrom, dateTo, gateId });
+    const completedCount = revenueByGate.reduce((s, g) => s + Number(g.successCount), 0);
+    const failedCount = revenueByGate.reduce((s, g) => s + Number(g.failedCount), 0);
+
     res.json({
-      summary: { totalRevenue, totalTransactions, currency: 'ZMW' },
+      summary: {
+        totalRevenue, totalTransactions, cashRevenue, cashTransactions,
+        combinedRevenue: totalRevenue + cashRevenue,
+        completedCount, failedCount,
+        successRate: completedCount + failedCount > 0 ? completedCount / (completedCount + failedCount) : null,
+        currency: 'ZMW',
+      },
       revenueByGate,
-      revenueByClass
+      revenueByClass,
+      cashByGate,
+      daily,
+      byAttendant,
     });
   } catch (err) {
     console.error('Reports error:', err);

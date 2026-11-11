@@ -111,6 +111,20 @@ CREATE TABLE IF NOT EXISTS Notifications (
     FOREIGN KEY (UserID) REFERENCES Users(UserID) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- ── PASSWORD RESETS ──
+-- One-time codes for road-user password reset. Only a hash of the code is stored.
+CREATE TABLE IF NOT EXISTS PasswordResets (
+    ResetID INT AUTO_INCREMENT PRIMARY KEY,
+    UserID INT NOT NULL,
+    CodeHash CHAR(64) NOT NULL,
+    ExpiresAt DATETIME NOT NULL,
+    Attempts INT NOT NULL DEFAULT 0,
+    UsedAt DATETIME NULL,
+    CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (UserID) REFERENCES Users(UserID) ON DELETE CASCADE,
+    INDEX idx_reset_user (UserID, UsedAt)
+) ENGINE=InnoDB;
+
 -- ── ADMINS ──
 CREATE TABLE IF NOT EXISTS Admins (
     AdminID INT AUTO_INCREMENT PRIMARY KEY,
@@ -120,4 +134,65 @@ CREATE TABLE IF NOT EXISTS Admins (
     Role ENUM('SuperAdmin', 'Staff') NOT NULL DEFAULT 'Staff',
     LastLogin DATETIME DEFAULT NULL,
     IsActive BOOLEAN DEFAULT TRUE
+) ENGINE=InnoDB;
+
+-- ── TOLL ATTENDANTS (staff assigned to a toll gate) ──
+CREATE TABLE IF NOT EXISTS Attendants (
+    AttendantID INT AUTO_INCREMENT PRIMARY KEY,
+    EmployeeNumber VARCHAR(30) NOT NULL UNIQUE,
+    FirstName VARCHAR(50) NOT NULL,
+    LastName VARCHAR(50) NOT NULL,
+    Email VARCHAR(100) NOT NULL UNIQUE,
+    PasswordHash VARCHAR(255) NOT NULL,
+    PhoneNumber VARCHAR(20) NOT NULL,
+    AssignedGateID INT DEFAULT NULL,
+    IsActive BOOLEAN DEFAULT TRUE,
+    FailedLoginAttempts INT DEFAULT 0,
+    LockedUntil DATETIME DEFAULT NULL,
+    DateCreated DATETIME DEFAULT CURRENT_TIMESTAMP,
+    LastLogin DATETIME DEFAULT NULL,
+    FOREIGN KEY (AssignedGateID) REFERENCES TollGates(GateID) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- ── ATTENDANT SHIFTS (clock-in on login, clock-out on logout) ──
+CREATE TABLE IF NOT EXISTS Shifts (
+    ShiftID INT AUTO_INCREMENT PRIMARY KEY,
+    AttendantID INT NOT NULL,
+    GateID INT NOT NULL,
+    ClockIn DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ClockOut DATETIME DEFAULT NULL,
+    ClockOutType ENUM('Logout', 'Admin', 'Auto') DEFAULT NULL,
+    LastActivity DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (AttendantID) REFERENCES Attendants(AttendantID) ON DELETE CASCADE,
+    FOREIGN KEY (GateID) REFERENCES TollGates(GateID),
+    INDEX idx_shift_open (AttendantID, ClockOut),
+    INDEX idx_shift_clockin (ClockIn)
+) ENGINE=InnoDB;
+
+-- ── CASH TOLLS (collected by an attendant; initiated, then confirmed or cancelled) ──
+-- Online (wallet) tolls are recorded in Transactions and credited to the
+-- attendant on duty automatically. Cash tolls are recorded here, only once the
+-- attendant confirms the cash was received, and may be for unregistered
+-- vehicles (VehicleID NULL; class chosen by the attendant).
+CREATE TABLE IF NOT EXISTS CashTolls (
+    CashTollID INT AUTO_INCREMENT PRIMARY KEY,
+    ShiftID INT NOT NULL,
+    AttendantID INT NOT NULL,
+    GateID INT NOT NULL,
+    LicencePlate VARCHAR(20) NOT NULL,
+    VehicleID INT DEFAULT NULL,
+    VehicleClass ENUM('Class1_Motorcycle', 'Class2_LightVehicle', 'Class3_Minibus', 'Class4_HeavyBus', 'Class5_LightTruck', 'Class6_HeavyTruck') NOT NULL,
+    Amount DECIMAL(10,2) NOT NULL,
+    AmountReceived DECIMAL(10,2) DEFAULT NULL,
+    Status ENUM('Initiated', 'Processing', 'Confirmed', 'Cancelled') NOT NULL DEFAULT 'Initiated',
+    ReceiptNumber VARCHAR(30) DEFAULT NULL UNIQUE,
+    InitiatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+    ResolvedAt DATETIME DEFAULT NULL,
+    Note VARCHAR(255) DEFAULT NULL,
+    FOREIGN KEY (ShiftID) REFERENCES Shifts(ShiftID) ON DELETE CASCADE,
+    FOREIGN KEY (AttendantID) REFERENCES Attendants(AttendantID) ON DELETE CASCADE,
+    FOREIGN KEY (GateID) REFERENCES TollGates(GateID),
+    FOREIGN KEY (VehicleID) REFERENCES Vehicles(VehicleID) ON DELETE SET NULL,
+    INDEX idx_cash_shift (ShiftID, Status),
+    INDEX idx_cash_gate_day (GateID, ResolvedAt)
 ) ENGINE=InnoDB;

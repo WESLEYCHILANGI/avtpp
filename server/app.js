@@ -14,6 +14,7 @@ const tollRoutes = require('./routes/toll');
 const transactionRoutes = require('./routes/transactions');
 const notificationRoutes = require('./routes/notifications');
 const adminRoutes = require('./routes/admin');
+const attendantRoutes = require('./routes/attendant');
 
 const app = express();
 
@@ -51,9 +52,9 @@ if (process.env.NODE_ENV !== 'test') {
 
 // ── API Routes ──
 // General IP ceiling across the whole auth surface, then a stricter ceiling
-// layered on the low-entropy password reset.
+// layered on both steps of the password reset (request a code, redeem a code).
 app.use('/api/auth', authLimiter);
-app.use('/api/auth/forgot-password', passwordResetLimiter);
+app.use(['/api/auth/forgot-password', '/api/auth/reset-password'], passwordResetLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/vehicles', vehicleRoutes);
 app.use('/api/wallet', walletRoutes);
@@ -61,6 +62,7 @@ app.use('/api/toll', tollRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/attendant', attendantRoutes);
 
 // ── Health Check ──
 app.get('/api/health', (req, res) => {

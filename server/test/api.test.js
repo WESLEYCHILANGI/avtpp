@@ -11,6 +11,7 @@ const jwt = require('jsonwebtoken');
 const app = require('../app');
 
 const userToken = jwt.sign({ userId: 1, email: 'u@x.com' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+const adminToken = jwt.sign({ adminId: 1, isAdmin: true }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
 test('GET /api/health returns ok', async () => {
   const res = await request(app).get('/api/health');
@@ -85,9 +86,86 @@ test('top-up rejects an invalid mobile-money provider', async () => {
   assert.equal(res.status, 400);
 });
 
+test('road-user route rejects an admin token', async () => {
+  const res = await request(app).get('/api/vehicles').set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(res.status, 403);
+});
+
+test('attendant login requires email and password', async () => {
+  const res = await request(app).post('/api/auth/attendant/login').send({ email: 'att@nrfa.gov.zm' });
+  assert.equal(res.status, 400);
+});
+
+test('attendant route rejects a missing token', async () => {
+  const res = await request(app).get('/api/attendant/shift');
+  assert.equal(res.status, 401);
+});
+
+test('attendant route rejects a road-user token', async () => {
+  const res = await request(app).get('/api/attendant/shift').set('Authorization', `Bearer ${userToken}`);
+  assert.equal(res.status, 403);
+});
+
+test('attendant route rejects an admin token', async () => {
+  const res = await request(app).post('/api/attendant/cash-tolls').set('Authorization', `Bearer ${adminToken}`)
+    .send({ licencePlate: 'BAA 1234 ZM' });
+  assert.equal(res.status, 403);
+});
+
+test('attendant settings reject a road-user token', async () => {
+  const res = await request(app).put('/api/attendant/change-password').set('Authorization', `Bearer ${userToken}`)
+    .send({ currentPassword: 'a', newPassword: 'abcdefgh' });
+  assert.equal(res.status, 403);
+});
+
+test('admin transaction log rejects a road-user token', async () => {
+  const res = await request(app).get('/api/admin/transactions').set('Authorization', `Bearer ${userToken}`);
+  assert.equal(res.status, 403);
+});
+
+test('admin attendant management rejects a road-user token', async () => {
+  const res = await request(app).get('/api/admin/attendants').set('Authorization', `Bearer ${userToken}`);
+  assert.equal(res.status, 403);
+});
+
 test('adding a vehicle requires all fields', async () => {
   const res = await request(app).post('/api/vehicles')
     .set('Authorization', `Bearer ${userToken}`)
     .send({ make: 'Toyota' });
+  assert.equal(res.status, 400);
+});
+
+test('password reset: requesting a code requires an email', async () => {
+  const res = await request(app).post('/api/auth/forgot-password').send({});
+  assert.equal(res.status, 400);
+});
+
+test('password reset: redeeming requires email, code and new password', async () => {
+  const res = await request(app).post('/api/auth/reset-password').send({ email: 'a@b.com', newPassword: 'longenough1' });
+  assert.equal(res.status, 400);
+});
+
+test('password reset: redeeming rejects a password shorter than 8 chars', async () => {
+  const res = await request(app).post('/api/auth/reset-password')
+    .send({ email: 'a@b.com', code: '123456', newPassword: 'short' });
+  assert.equal(res.status, 400);
+});
+
+test('admin gate simulator rejects a request with no token', async () => {
+  const res = await request(app).post('/api/admin/gate-simulator').send({ licencePlate: 'ABC 123 ZM', gateId: 1 });
+  assert.equal(res.status, 401);
+});
+
+test('admin gate simulator rejects a road-user token', async () => {
+  const res = await request(app).post('/api/admin/gate-simulator')
+    .set('Authorization', `Bearer ${userToken}`)
+    .send({ licencePlate: 'ABC 123 ZM', gateId: 1 });
+  assert.equal(res.status, 403);
+});
+
+test('admin gate simulator validates its input', async () => {
+  const res = await request(app).post('/api/admin/gate-simulator')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ gateId: 1 });
   assert.equal(res.status, 400);
 });

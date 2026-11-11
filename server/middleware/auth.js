@@ -16,6 +16,11 @@ function authenticateToken(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Admin and toll-attendant tokens carry no userId and must not reach
+    // road-user routes.
+    if (!decoded.userId) {
+      return res.status(403).json({ error: 'Access denied. Road user account required.' });
+    }
     req.user = decoded;
     next();
   } catch (err) {

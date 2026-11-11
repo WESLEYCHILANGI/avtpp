@@ -86,12 +86,10 @@ export default function AdminGates() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="page-head">
         <div>
-          <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--gray-900)' }}>Toll Gate Management</h2>
-          <p style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>
-            {gates.length} gate{gates.length !== 1 ? 's' : ''} · {activeCount} active
-          </p>
+          <div className="eyebrow">{gates.length} gate{gates.length !== 1 ? 's' : ''} · {activeCount} active</div>
+          <h2>Plazas &amp; gates</h2>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <select className="form-select" value={filterProvince} onChange={(e) => setFilterProvince(e.target.value)}

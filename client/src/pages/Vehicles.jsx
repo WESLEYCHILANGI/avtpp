@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
 import ActionMenu from '../components/ActionMenu';
+import './motorist.css';
 
 const CLASSES = [
   { value: 'Class1_Motorcycle', label: 'Class 1 — Motorcycle (K20)' },
@@ -81,18 +82,20 @@ export default function Vehicles() {
   if (loading) return <div className="loading-spinner"><div className="spinner"></div></div>;
 
   return (
-    <div>
-      <div className="page-toolbar">
+    <div className="mo-page">
+      <div className="page-head">
         <div>
-          <div className="page-title">My Vehicles</div>
-          <div className="page-subtitle">{vehicles.length} vehicle{vehicles.length !== 1 ? 's' : ''} registered</div>
+          <h2>My vehicles</h2>
+          <p>{vehicles.length} vehicle{vehicles.length !== 1 ? 's' : ''} registered · tolls are charged to your wallet when a plate is scanned</p>
         </div>
-        <button className="btn btn-primary" onClick={openAdd} id="add-vehicle-btn">Add Vehicle</button>
+        <div className="page-head-actions">
+          <button className="btn btn-primary" onClick={openAdd} id="add-vehicle-btn">Add Vehicle</button>
+        </div>
       </div>
 
       {vehicles.length > 0 ? (
         <div className="card">
-          <div className="card-body" style={{ padding: 0 }}>
+          <div className="card-body flush">
             <div className="table-container">
               <table className="data-table">
                 <thead>
@@ -108,13 +111,13 @@ export default function Vehicles() {
                   {vehicles.map((v) => (
                     <tr key={v.VehicleID}>
                       <td>
-                        <span className="vehicle-plate" style={{ fontSize: '0.8rem', padding: '4px 10px', marginBottom: 0 }}>{v.LicencePlate}</span>
+                        <span className="vehicle-plate">{v.LicencePlate}</span>
                       </td>
-                      <td style={{ fontWeight: 600 }}>
-                        {v.Make} {v.Model} <span style={{ color: 'var(--gray-400)', fontWeight: 400 }}>({v.Year})</span>
+                      <td className="strong">
+                        {v.Make} {v.Model} <span className="muted" style={{ fontWeight: 400 }}>({v.Year})</span>
                       </td>
                       <td>{(CLASSES.find(c => c.value === v.VehicleClass)?.label || v.VehicleClass).split('(')[0].trim()}</td>
-                      <td><span className="badge badge-success">Active</span></td>
+                      <td><span className="pill pill-ok">Active</span></td>
                       <td>
                         <ActionMenu items={[
                           { label: 'Edit', onClick: () => openEdit(v) },

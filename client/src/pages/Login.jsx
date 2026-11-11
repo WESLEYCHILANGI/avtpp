@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PasswordField from '../components/PasswordField';
+import AuthShell from '../components/AuthShell';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -26,60 +27,53 @@ export default function Login() {
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-logo">
-          <h1>AVTPP</h1>
-          <p>Automated Vehicle Toll Payment Platform</p>
+    <AuthShell
+      headline="Pay tolls without stopping."
+      sub="Keep a prepaid toll wallet topped up with mobile money and every gate you pass is paid automatically — no cash, no queue."
+    >
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <div>
+          <h1>Sign in</h1>
+          <p className="lead">Welcome back. Sign in to your motorist account.</p>
         </div>
 
-        {error && <div className="alert alert-danger">{error}</div>}
+        {error && <div className="alert alert-danger" role="alert">{error}</div>}
 
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="login-email">Email Address</label>
-            <p className="field-hint">The email you registered with.</p>
-            <input
-              id="login-email"
-              type="email"
-              className="form-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
-          </div>
-
-          <PasswordField
-            id="login-password"
-            label="Password"
-            hint="Your account password."
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
+        <div className="form-group">
+          <label htmlFor="login-email">Email address</label>
+          <p className="field-hint">The email you registered with.</p>
+          <input
+            id="login-email"
+            type="email"
+            className="form-input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            required
           />
-
-          <div style={{ textAlign: 'right', marginBottom: '16px', marginTop: '-6px' }}>
-            <Link to="/forgot-password" style={{ fontSize: '0.82rem', fontWeight: 600 }}>Forgot password?</Link>
-          </div>
-
-          <button type="submit" className="btn btn-primary btn-full btn-lg" disabled={loading} id="login-submit">
-            {loading ? 'Signing in...' : 'Sign In'}
-          </button>
-        </form>
-
-        <div style={{ textAlign: 'center', marginTop: '20px' }}>
-          <p style={{ color: 'var(--gray-500)', fontSize: '0.88rem' }}>
-            Don't have an account?{' '}
-            <Link to="/register" style={{ fontWeight: 600 }}>Create Account</Link>
-          </p>
-          <p style={{ marginTop: '12px' }}>
-            <Link to="/admin/login" style={{ color: 'var(--gray-400)', fontSize: '0.8rem' }}>
-              NRFA Admin Login
-            </Link>
-          </p>
         </div>
-      </div>
-    </div>
+
+        <PasswordField
+          id="login-password"
+          label="Password"
+          hint="Your account password."
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+        />
+
+        <div className="auth-forgot-row">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </div>
+
+        <button type="submit" className="btn btn-primary btn-full btn-submit" disabled={loading} id="login-submit">
+          {loading ? 'Signing in...' : 'Sign in'}
+        </button>
+
+        <p className="auth-alt">
+          Don&#39;t have an account? <Link to="/register">Create Account</Link>
+        </p>
+      </form>
+    </AuthShell>
   );
 }

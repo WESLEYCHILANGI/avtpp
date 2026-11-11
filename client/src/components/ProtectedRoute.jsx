@@ -37,6 +37,14 @@ export function AdminProtectedRoute({ children }) {
   return children;
 }
 
+export function AttendantProtectedRoute({ children }) {
+  const { attendant } = useAuth();
+  if (!attendant) {
+    return <Navigate to="/attendant/login" replace />;
+  }
+  return children;
+}
+
 export function GuestRoute({ children }) {
   const { user, loading } = useAuth();
 
