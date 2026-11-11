@@ -168,13 +168,38 @@ router.post('/process', authenticateToken, async (req, res) => {
 // registered vehicle and its owner's wallet, then deducts automatically.
 // Authenticated by a gate device key, NOT a user session.
 router.post('/gate-trigger', authenticateGate, async (req, res) => {
+  try {
+    const result = await processGateScan(req.body.licencePlate, req.body.gateId);
+    return res.status(result.code).json(result.body);
+  } catch (err) {
+    console.error('Gate trigger error:', err);
+    res.status(500).json({ error: 'Toll processing failed.' });
+  }
+});
+
+// ── POST /api/toll/gate-scan ──
+// Gate Scan on the Simulate Toll page. Runs the same automated flow as the
+// device endpoint above, but under the road user's own session and only for
+// their own vehicles, so the gate device key never leaves the server and one
+// user cannot charge a toll to another user's vehicle.
+router.post('/gate-scan', authenticateToken, async (req, res) => {
+  try {
+    const result = await processGateScan(req.body.licencePlate, req.body.gateId, req.user.userId);
+    return res.status(result.code).json(result.body);
+  } catch (err) {
+    console.error('Gate scan error:', err);
+    res.status(500).json({ error: 'Toll processing failed.' });
+  }
+});
+
+// Automated gate flow shared by the two routes above. When ownerUserId is given,
+// a plate registered to a different user is refused. Returns { code, body }.
+async function processGateScan(licencePlate, gateId, ownerUserId = null) {
+  if (!licencePlate || !gateId) {
+    return { code: 400, body: { error: 'Licence plate and Gate ID are required.' } };
+  }
   const conn = await (await getPool()).getConnection();
   try {
-    const { licencePlate, gateId } = req.body;
-    if (!licencePlate || !gateId) {
-      return res.status(400).json({ error: 'Licence plate and Gate ID are required.' });
-    }
-
     const startTime = Date.now();
     const plate = String(licencePlate).toUpperCase().trim();
 
@@ -185,11 +210,24 @@ router.post('/gate-trigger', authenticateGate, async (req, res) => {
     );
     if (vehicles.length === 0) {
       // No AVTPP account is linked to this plate — barrier stays closed.
-      return res.status(404).json({
-        error: 'Unregistered vehicle. No AVTPP account is linked to this licence plate.',
-        licencePlate: plate,
-        barrierSignal: 'CLOSED'
-      });
+      return {
+        code: 404,
+        body: {
+          error: 'Unregistered vehicle. No AVTPP account is linked to this licence plate.',
+          licencePlate: plate,
+          barrierSignal: 'CLOSED'
+        }
+      };
+    }
+    if (ownerUserId && vehicles[0].UserID !== ownerUserId) {
+      return {
+        code: 403,
+        body: {
+          error: 'This plate is registered to another account. You can only simulate a scan for your own vehicles.',
+          licencePlate: plate,
+          barrierSignal: 'CLOSED'
+        }
+      };
     }
 
     // Verify gate exists and is active
@@ -198,20 +236,17 @@ router.post('/gate-trigger', authenticateGate, async (req, res) => {
       [gateId]
     );
     if (gates.length === 0) {
-      return res.status(404).json({ error: 'Toll gate not found or inactive.' });
+      return { code: 404, body: { error: 'Toll gate not found or inactive.' } };
     }
 
     const result = await executeToll(conn, vehicles[0], gates[0]);
     const processingTimeMs = Date.now() - startTime;
 
-    return res.status(result.code).json({ ...result.body, processingTimeMs });
-  } catch (err) {
-    console.error('Gate trigger error:', err);
-    res.status(500).json({ error: 'Toll processing failed.' });
+    return { code: result.code, body: { ...result.body, processingTimeMs } };
   } finally {
     conn.release();
   }
-});
+}
 
 // ── GET /api/toll/gates ──
 // List all active toll gates

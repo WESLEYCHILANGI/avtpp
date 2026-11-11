@@ -43,7 +43,7 @@ export default function SimulateToll() {
 
     try {
       const res = mode === 'gate'
-        ? await api.gateTrigger({ licencePlate: plate.trim(), gateId: parseInt(gateId) })
+        ? await api.post('/toll/gate-scan', { licencePlate: plate.trim(), gateId: parseInt(gateId) })
         : await api.post('/toll/process', { vehicleId: parseInt(vehicleId), gateId: parseInt(gateId) });
       setResult(res.data);
     } catch (err) {

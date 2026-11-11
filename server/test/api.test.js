@@ -91,3 +91,20 @@ test('adding a vehicle requires all fields', async () => {
     .send({ make: 'Toyota' });
   assert.equal(res.status, 400);
 });
+
+test('gate-scan requires a signed-in road user', async () => {
+  const res = await request(app).post('/api/toll/gate-scan').send({ licencePlate: 'ABC 123 ZM', gateId: 1 });
+  assert.equal(res.status, 401);
+});
+
+test('gate-scan does not accept the gate device key in place of a session', async () => {
+  const res = await request(app).post('/api/toll/gate-scan')
+    .set('x-gate-key', process.env.GATE_API_KEY).send({ licencePlate: 'ABC 123 ZM', gateId: 1 });
+  assert.equal(res.status, 401);
+});
+
+test('gate-scan validates its input', async () => {
+  const res = await request(app).post('/api/toll/gate-scan')
+    .set('Authorization', `Bearer ${userToken}`).send({ gateId: 1 });
+  assert.equal(res.status, 400);
+});
