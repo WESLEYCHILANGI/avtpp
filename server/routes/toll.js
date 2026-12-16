@@ -200,7 +200,7 @@ router.post('/process', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Toll gate not found or inactive.' });
     }
 
-    const attribution = await findOnDutyShift(gates[0].GateID);
+    const attribution = await findOnDutyShift(gates[0].GateID, conn);
     const result = await executeToll(conn, vehicles[0], gates[0], attribution);
     const processingTimeMs = Date.now() - startTime;
 
@@ -265,7 +265,7 @@ async function processGateScan(licencePlate, gateId) {
       return { code: 404, body: { error: 'Toll gate not found or inactive.' } };
     }
 
-    const attribution = await findOnDutyShift(gates[0].GateID);
+    const attribution = await findOnDutyShift(gates[0].GateID, conn);
     const result = await executeToll(conn, vehicles[0], gates[0], attribution);
     const processingTimeMs = Date.now() - startTime;
 

@@ -216,7 +216,9 @@ export default function Layout({ children, isAdmin = false, isAttendant = false 
 
   // ── Operator / motorist shell (light sidebar) ──
   const nav = isAdmin ? ADMIN_NAV : USER_NAV;
-  const pageTitle = PAGE_TITLES[location.pathname] || (isAdmin ? 'Admin' : 'AVTPP');
+  const pageTitle = PAGE_TITLES[location.pathname]
+    || (location.pathname.startsWith('/admin/reports/gates/') ? 'Toll gate activity' : null)
+    || (isAdmin ? 'Admin' : 'AVTPP');
 
   const bell = isRoadUser && (
     <div className="notif-wrap" ref={notifRef} style={{ position: 'relative' }}>

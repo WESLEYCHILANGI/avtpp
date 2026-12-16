@@ -206,3 +206,15 @@ test('frequent travellers validates the gate filter', async () => {
     .set('Authorization', `Bearer ${adminToken}`);
   assert.equal(res.status, 400);
 });
+
+test('gate activity requires an admin token', async () => {
+  const res = await request(app).get('/api/admin/gates/1/activity');
+  assert.equal(res.status, 401);
+  const user = await request(app).get('/api/admin/gates/1/activity').set('Authorization', `Bearer ${userToken}`);
+  assert.equal(user.status, 403);
+});
+
+test('gate activity validates the gate ID', async () => {
+  const res = await request(app).get('/api/admin/gates/abc/activity').set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(res.status, 400);
+});

@@ -15,3 +15,7 @@ client/dist/
 logs/
 .DS_Store
 Thumbs.db
+
+# Local copy of the live database URL for the traffic generator (never commit)
+.env.live
+**/.env.live

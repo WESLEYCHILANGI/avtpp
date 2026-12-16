@@ -22,6 +22,7 @@ import AdminUsers from './pages/admin/AdminUsers';
 import AdminGates from './pages/admin/AdminGates';
 import AdminTariffs from './pages/admin/AdminTariffs';
 import AdminReports from './pages/admin/AdminReports';
+import AdminGateActivity from './pages/admin/AdminGateActivity';
 import AdminAttendants from './pages/admin/AdminAttendants';
 import AdminShifts from './pages/admin/AdminShifts';
 import AdminTransactions from './pages/admin/AdminTransactions';
@@ -176,6 +177,16 @@ function App() {
           <AdminProtectedRoute>
             <Layout isAdmin>
               <AdminReports />
+            </Layout>
+          </AdminProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/reports/gates/:gateId"
+        element={
+          <AdminProtectedRoute>
+            <Layout isAdmin>
+              <AdminGateActivity />
             </Layout>
           </AdminProtectedRoute>
         }

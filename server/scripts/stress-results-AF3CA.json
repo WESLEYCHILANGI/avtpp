@@ -1,0 +1,112 @@
+{
+  "run": "2026-12-16T15:30:48.106Z",
+  "base": "http://localhost:5057",
+  "vehicles": 11314,
+  "gates": 15,
+  "concurrency": 50,
+  "phases": [
+    {
+      "phase": "gate burst",
+      "requests": 3000,
+      "wallSeconds": 4.85,
+      "throughputPerSec": 618.7,
+      "p50ms": 77,
+      "p95ms": 100.2,
+      "p99ms": 126.5,
+      "maxMs": 174.4,
+      "statusCodes": {
+        "200": 2151,
+        "402": 849
+      },
+      "serverErrors": 0
+    },
+    {
+      "phase": "same wallet",
+      "requests": 100,
+      "wallSeconds": 0.34,
+      "throughputPerSec": 294.7,
+      "p50ms": 215.1,
+      "p95ms": 327.2,
+      "p99ms": 334.3,
+      "maxMs": 334.3,
+      "statusCodes": {
+        "200": 24,
+        "402": 76
+      },
+      "serverErrors": 0
+    },
+    {
+      "phase": "report page",
+      "requests": 60,
+      "wallSeconds": 23.56,
+      "throughputPerSec": 2.5,
+      "p50ms": 1759.9,
+      "p95ms": 2933.2,
+      "p99ms": 3386,
+      "maxMs": 3386,
+      "statusCodes": {
+        "200": 60
+      },
+      "serverErrors": 0
+    },
+    {
+      "phase": "gate page",
+      "requests": 60,
+      "wallSeconds": 21.51,
+      "throughputPerSec": 2.8,
+      "p50ms": 1739.6,
+      "p95ms": 2133.2,
+      "p99ms": 2164.1,
+      "maxMs": 2164.1,
+      "statusCodes": {
+        "200": 60
+      },
+      "serverErrors": 0
+    },
+    {
+      "phase": "waiver list",
+      "requests": 30,
+      "wallSeconds": 2.01,
+      "throughputPerSec": 14.9,
+      "p50ms": 334.8,
+      "p95ms": 378.1,
+      "p99ms": 379.5,
+      "maxMs": 379.5,
+      "statusCodes": {
+        "200": 30
+      },
+      "serverErrors": 0
+    },
+    {
+      "phase": "mixed gates",
+      "requests": 11250,
+      "wallSeconds": 47.08,
+      "throughputPerSec": 238.9,
+      "p50ms": 94.2,
+      "p95ms": 585.1,
+      "p99ms": 824.5,
+      "maxMs": 1260.3,
+      "statusCodes": {
+        "200": 6939,
+        "402": 4311
+      },
+      "serverErrors": 0
+    }
+  ],
+  "gateOutcomes": {
+    "paid": 2145,
+    "waived": 6,
+    "declined": 849
+  },
+  "hotspot": {
+    "requests": 100,
+    "tariff": 20,
+    "expectedPaid": 24,
+    "balanceBefore": 490,
+    "balanceAfter": 10,
+    "charged": 480,
+    "paid": 24,
+    "declined": 76,
+    "consistent": true
+  }
+}

@@ -46,13 +46,15 @@ async function getShiftSummary(shiftId) {
 // The attendant on duty at a gate, to whom an online toll charged there is
 // credited. With several attendants on duty at one gate, the most recently
 // active one is chosen. Shifts idle past the abandonment limit are ignored.
-async function findOnDutyShift(gateId) {
-  const rows = await query(
-    `SELECT ShiftID, AttendantID FROM Shifts
+// Pass `conn` when the caller already holds a pooled connection: asking the
+// pool for a second one while holding the first deadlocks once every
+// connection is held by a request waiting for another (a burst of tolls).
+async function findOnDutyShift(gateId, conn = null) {
+  const sql = `SELECT ShiftID, AttendantID FROM Shifts
      WHERE GateID = ? AND ClockOut IS NULL AND LastActivity >= (NOW() - INTERVAL ? HOUR)
-     ORDER BY LastActivity DESC LIMIT 1`,
-    [gateId, IDLE_HOURS]
-  );
+     ORDER BY LastActivity DESC LIMIT 1`;
+  const params = [gateId, IDLE_HOURS];
+  const rows = conn ? (await conn.execute(sql, params))[0] : await query(sql, params);
   return rows[0] ? { shiftId: rows[0].ShiftID, attendantId: rows[0].AttendantID } : {};
 }
 

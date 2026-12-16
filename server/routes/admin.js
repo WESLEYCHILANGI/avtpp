@@ -600,9 +600,10 @@ async function collectionsByAttendant({ dateFrom, dateTo, gateId }) {
 
 // ── Report helpers: gate performance, class revenue, hourly profile ──
 const VEHICLE_CLASSES = ['Class1_Motorcycle', 'Class2_LightVehicle', 'Class3_Minibus', 'Class4_HeavyBus', 'Class5_LightTruck', 'Class6_HeavyTruck'];
-// Class recorded on the transaction, or the vehicle's current class for rows
-// written before Transactions.VehicleClass existed.
-const TX_CLASS = 'COALESCE(t.VehicleClass, v.VehicleClass)';
+// Class recorded on the transaction at charge time. Rows from before the
+// column existed are backfilled at startup (config/database.js), so report
+// queries read one table instead of joining Vehicles for every row.
+const TX_CLASS = 't.VehicleClass';
 const HEAVY_IN = HEAVY_CLASSES.map(c => `'${c}'`).join(', ');
 
 function rangeWhere(dateCol, from, to, gateCol, gateId) {
@@ -617,23 +618,24 @@ function rangeWhere(dateCol, from, to, gateCol, gateId) {
 // the ranking always covers the whole network so a single gate can be compared.
 async function gateAggregates(from, to) {
   const w = rangeWhere('t.TransactionDateTime', from, to);
-  const wallet = await query(
+  const walletQuery = query(
     `SELECT t.GateID,
             SUM(t.Status = 'Completed') AS completed,
             SUM(t.Status = 'Failed') AS failed,
             SUM(t.Status = 'Completed' AND t.WaiverID IS NOT NULL) AS waived,
             SUM(CASE WHEN t.Status = 'Completed' THEN t.Amount ELSE 0 END) AS revenue,
             SUM(t.Status = 'Completed' AND ${TX_CLASS} IN (${HEAVY_IN})) AS heavy
-     FROM Transactions t JOIN Vehicles v ON v.VehicleID = t.VehicleID
+     FROM Transactions t
      WHERE 1=1${w.sql}
      GROUP BY t.GateID`, w.p);
   const c = rangeWhere('c.ResolvedAt', from, to);
-  const cash = await query(
+  const cashQuery = query(
     `SELECT c.GateID, COUNT(*) AS cashCount, COALESCE(SUM(c.Amount), 0) AS cashRevenue,
             SUM(c.VehicleClass IN (${HEAVY_IN})) AS heavy
      FROM CashTolls c
      WHERE c.Status = 'Confirmed'${c.sql}
      GROUP BY c.GateID`, c.p);
+  const [wallet, cash] = await Promise.all([walletQuery, cashQuery]);
   return {
     wallet: new Map(wallet.map(r => [r.GateID, r])),
     cash: new Map(cash.map(r => [r.GateID, r])),
@@ -650,7 +652,7 @@ async function classBreakdown({ dateFrom, dateTo, gateId }) {
             SUM(t.Status = 'Completed' AND t.WaiverID IS NOT NULL) AS waived,
             SUM(t.Status = 'Failed') AS declined,
             SUM(CASE WHEN t.Status = 'Completed' THEN t.Amount ELSE 0 END) AS revenue
-     FROM Transactions t JOIN Vehicles v ON v.VehicleID = t.VehicleID
+     FROM Transactions t
      WHERE 1=1${w.sql}
      GROUP BY ${TX_CLASS}`, w.p);
   const c = rangeWhere('c.ResolvedAt', dateFrom, dateTo, 'c.GateID', gateId);
@@ -721,12 +723,6 @@ router.get('/reports', async (req, res) => {
 
     revenueByGateSql += ' GROUP BY g.GateID, g.GateName, g.Province ORDER BY revenue DESC';
 
-    const revenueByGate = await query(revenueByGateSql, params);
-    const revenueByClass = await classBreakdown({ dateFrom, dateTo, gateId });
-
-    const totalRevenue = revenueByGate.reduce((sum, g) => sum + parseFloat(g.revenue), 0);
-    const totalTransactions = revenueByGate.reduce((sum, g) => sum + g.transactionCount, 0);
-
     // Cash tolls collected by attendants (kept separate from the wallet
     // figures above so existing report totals are unchanged).
     let cashSql = `
@@ -739,22 +735,30 @@ router.get('/reports', async (req, res) => {
     if (dateTo) { cashSql += ' AND c.ResolvedAt <= ?'; cashParams.push(dateTo + ' 23:59:59'); }
     if (gateId) { cashSql += ' AND c.GateID = ?'; cashParams.push(parseInt(gateId)); }
     cashSql += ' GROUP BY g.GateID, g.GateName ORDER BY cashRevenue DESC';
-    const cashByGate = (await query(cashSql, cashParams)).map(r => ({ ...r, cashRevenue: parseFloat(r.cashRevenue) }));
+
+    // The sections are independent, so their queries run side by side.
+    // Gate performance covers every gate (idle ones included) so the selected
+    // gate can be ranked against the network.
+    const [revenueByGate, revenueByClass, cashRows, daily, byAttendant, hourly, gates, current] = await Promise.all([
+      query(revenueByGateSql, params),
+      classBreakdown({ dateFrom, dateTo, gateId }),
+      query(cashSql, cashParams),
+      dailySeries({ dateFrom, dateTo, gateId }),
+      collectionsByAttendant({ dateFrom, dateTo, gateId }),
+      hourlyProfile({ dateFrom, dateTo, gateId }),
+      query('SELECT GateID, GateName, Province, Route, IsActive FROM TollGates'),
+      gateAggregates(dateFrom, dateTo),
+    ]);
+    const totalRevenue = revenueByGate.reduce((sum, g) => sum + parseFloat(g.revenue), 0);
+    const totalTransactions = revenueByGate.reduce((sum, g) => sum + g.transactionCount, 0);
+    const cashByGate = cashRows.map(r => ({ ...r, cashRevenue: parseFloat(r.cashRevenue) }));
     const cashRevenue = cashByGate.reduce((s, g) => s + g.cashRevenue, 0);
     const cashTransactions = cashByGate.reduce((s, g) => s + Number(g.cashCount), 0);
-
-    const daily = await dailySeries({ dateFrom, dateTo, gateId });
-    const byAttendant = await collectionsByAttendant({ dateFrom, dateTo, gateId });
-    const hourly = await hourlyProfile({ dateFrom, dateTo, gateId });
     const completedCount = revenueByGate.reduce((s, g) => s + Number(g.successCount), 0);
     const failedCount = revenueByGate.reduce((s, g) => s + Number(g.failedCount), 0);
     const waivedCount = revenueByGate.reduce((s, g) => s + Number(g.waivedCount), 0);
 
-    // Gate performance covers every gate (idle ones included) so the selected
-    // gate can be ranked against the network. Trend compares with the period
-    // of equal length just before this one.
-    const gates = await query('SELECT GateID, GateName, Province, Route, IsActive FROM TollGates');
-    const current = await gateAggregates(dateFrom, dateTo);
+    // Trend compares with the period of equal length just before this one.
     const prevRange = dateFrom ? previousPeriod(dateFrom, dateTo || daily.to) : null;
     const prev = prevRange ? await gateAggregates(prevRange.from, prevRange.to) : { wallet: new Map(), cash: new Map() };
     const performance = buildGatePerformance({
@@ -954,6 +958,167 @@ router.put('/waivers/:id/revoke', async (req, res) => {
   } catch (err) {
     console.error('Revoke waiver error:', err);
     res.status(500).json({ error: 'Failed to revoke waiver.' });
+  }
+});
+
+// ── TOLL GATE ACTIVITY (one gate, full detail) ──
+// GET /api/admin/gates/:id/activity?dateFrom&dateTo
+// Everything the gate processed in the period: traffic and revenue against the
+// network, payment split, class mix, daily and hourly patterns, attendants and
+// their shifts, the most frequent vehicles, and a log of recent passages.
+router.get('/gates/:id/activity', async (req, res) => {
+  try {
+    const gateId = positiveInt(req.params.id);
+    if (!gateId) return res.status(400).json({ error: 'Invalid gate.' });
+    const { dateFrom, dateTo } = req.query;
+
+    const [gate] = await query('SELECT * FROM TollGates WHERE GateID = ?', [gateId]);
+    if (!gate) return res.status(404).json({ error: 'Toll gate not found.' });
+
+    // Network context: rank, tier and comparison come from the same ranking
+    // the analytics page uses. Independent queries run side by side.
+    const [tariffs, daily, gates, current, classes, hourly] = await Promise.all([
+      query('SELECT VehicleClass, Amount FROM TariffRates WHERE GateID = ? ORDER BY Amount', [gateId]),
+      dailySeries({ dateFrom, dateTo, gateId }),
+      query('SELECT GateID, GateName, Province, Route, IsActive FROM TollGates'),
+      gateAggregates(dateFrom, dateTo),
+      classBreakdown({ dateFrom, dateTo, gateId }),
+      hourlyProfile({ dateFrom, dateTo, gateId }),
+    ]);
+    const prevRange = dateFrom ? previousPeriod(dateFrom, dateTo || daily.to) : null;
+    const prev = prevRange ? await gateAggregates(prevRange.from, prevRange.to) : { wallet: new Map(), cash: new Map() };
+    const performance = buildGatePerformance({
+      gates, wallet: current.wallet, cash: current.cash,
+      prevWallet: prev.wallet, prevCash: prev.cash, hasPrevious: !!prevRange,
+    });
+    const standing = performance.gates.find(g => g.gateId === gateId) || null;
+
+    // Payment split for this gate.
+    const w = rangeWhere('t.TransactionDateTime', dateFrom, dateTo, 't.GateID', gateId);
+    const [walletSplit] = await query(
+      `SELECT SUM(t.Status = 'Completed' AND t.WaiverID IS NULL) AS paidCount,
+              COALESCE(SUM(CASE WHEN t.Status = 'Completed' THEN t.Amount ELSE 0 END), 0) AS paidAmount,
+              SUM(t.Status = 'Completed' AND t.WaiverID IS NOT NULL) AS waivedCount,
+              SUM(t.Status = 'Failed') AS declinedCount,
+              COALESCE(SUM(CASE WHEN t.Status = 'Failed' THEN t.Amount ELSE 0 END), 0) AS declinedAmount,
+              SUM(t.Status = 'Completed' AND t.AttendantID IS NOT NULL) AS attributedCount
+       FROM Transactions t WHERE 1=1${w.sql}`, w.p);
+    const c = rangeWhere('c.ResolvedAt', dateFrom, dateTo, 'c.GateID', gateId);
+    const [cashSplit] = await query(
+      `SELECT SUM(c.Status = 'Confirmed') AS confirmedCount,
+              COALESCE(SUM(CASE WHEN c.Status = 'Confirmed' THEN c.Amount ELSE 0 END), 0) AS confirmedAmount,
+              SUM(c.Status = 'Cancelled') AS cancelledCount,
+              SUM(c.Status = 'Confirmed' AND c.VehicleID IS NULL) AS unregisteredCount
+       FROM CashTolls c WHERE 1=1${c.sql}`, c.p);
+    const n = (v) => Number(v) || 0;
+    const payments = {
+      walletPaid: { count: n(walletSplit.paidCount), amount: parseFloat(walletSplit.paidAmount) || 0 },
+      cash: { count: n(cashSplit.confirmedCount), amount: parseFloat(cashSplit.confirmedAmount) || 0 },
+      waived: { count: n(walletSplit.waivedCount) },
+      declined: { count: n(walletSplit.declinedCount), amount: parseFloat(walletSplit.declinedAmount) || 0 },
+      cashCancelled: { count: n(cashSplit.cancelledCount) },
+      cashUnregistered: { count: n(cashSplit.unregisteredCount) },
+      walletWithAttendant: { count: n(walletSplit.attributedCount) },
+    };
+
+    // Attendants: everyone assigned here or who worked a shift here in the period.
+    const s = rangeWhere('s.ClockIn', dateFrom, dateTo);
+    const attendantRows = await query(
+      `SELECT a.AttendantID, a.EmployeeNumber, a.FirstName, a.LastName, a.IsActive, a.AssignedGateID,
+              (SELECT COUNT(*) FROM Shifts s WHERE s.AttendantID = a.AttendantID AND s.GateID = ?${s.sql}) AS shifts,
+              (SELECT COALESCE(SUM(TIMESTAMPDIFF(MINUTE, s.ClockIn, COALESCE(s.ClockOut, NOW()))), 0)
+                 FROM Shifts s WHERE s.AttendantID = a.AttendantID AND s.GateID = ?${s.sql}) AS minutes,
+              (SELECT s.ClockIn FROM Shifts s WHERE s.AttendantID = a.AttendantID AND s.GateID = ? AND s.ClockOut IS NULL
+                 ORDER BY s.ClockIn DESC LIMIT 1) AS onDutySince
+       FROM Attendants a
+       WHERE a.AssignedGateID = ?
+          OR EXISTS (SELECT 1 FROM Shifts s WHERE s.AttendantID = a.AttendantID AND s.GateID = ?${s.sql})
+       ORDER BY a.IsActive DESC, a.LastName, a.FirstName`,
+      [gateId, ...s.p, gateId, ...s.p, gateId, gateId, gateId, ...s.p]
+    );
+    const collections = new Map((await collectionsByAttendant({ dateFrom, dateTo, gateId })).map(r => [r.attendantId, r]));
+    const attendants = attendantRows.map(a => {
+      const col = collections.get(a.AttendantID) || { onlineCount: 0, online: 0, cashCount: 0, cash: 0, total: 0 };
+      return {
+        attendantId: a.AttendantID, name: `${a.FirstName} ${a.LastName}`, employeeNumber: a.EmployeeNumber,
+        isActive: !!a.IsActive, assignedHere: a.AssignedGateID === gateId, onDutySince: a.onDutySince,
+        shifts: n(a.shifts), minutes: n(a.minutes),
+        onlineCount: col.onlineCount, online: col.online, cashCount: col.cashCount, cash: col.cash, total: col.total,
+      };
+    });
+
+    const recentShifts = (await query(
+      `${SHIFT_SUMMARY_SQL} WHERE s.GateID = ?${s.sql} ORDER BY s.ClockIn DESC LIMIT 25`, [gateId, ...s.p]
+    )).map(formatShift);
+
+    // Vehicles that used this gate most in the period (wallet + cash, paid or waived).
+    const v1 = rangeWhere('TransactionDateTime', dateFrom, dateTo);
+    const v2 = rangeWhere('ResolvedAt', dateFrom, dateTo);
+    const topVehicles = await query(
+      `SELECT x.VehicleID, COUNT(*) AS trips, SUM(x.amount) AS paid, MAX(x.at) AS lastTrip,
+              v.LicencePlate, v.VehicleClass, u.FirstName, u.LastName
+       FROM (SELECT VehicleID, Amount AS amount, TransactionDateTime AS at FROM Transactions
+              WHERE GateID = ? AND Status = 'Completed'${v1.sql}
+             UNION ALL
+             SELECT VehicleID, Amount, ResolvedAt FROM CashTolls
+              WHERE GateID = ? AND Status = 'Confirmed' AND VehicleID IS NOT NULL${v2.sql}) x
+       JOIN Vehicles v ON v.VehicleID = x.VehicleID
+       JOIN Users u ON u.UserID = v.UserID
+       GROUP BY x.VehicleID, v.LicencePlate, v.VehicleClass, u.FirstName, u.LastName
+       ORDER BY trips DESC, paid DESC
+       LIMIT 10`,
+      [gateId, ...v1.p, gateId, ...v2.p]
+    );
+
+    // Recent passages at this gate, wallet and cash together.
+    const recent = await query(
+      `SELECT * FROM (
+         SELECT 'wallet' AS method, t.TransactionID AS id, t.TransactionDateTime AS at, v.LicencePlate AS plate,
+                ${TX_CLASS} AS vehicleClass, t.Amount AS amount,
+                CASE WHEN t.Status = 'Failed' THEN 'Declined' WHEN t.WaiverID IS NOT NULL THEN 'Waived' ELSE 'Paid' END AS outcome,
+                CONCAT(a.FirstName, ' ', a.LastName) AS attendant
+         FROM Transactions t JOIN Vehicles v ON v.VehicleID = t.VehicleID
+         LEFT JOIN Attendants a ON a.AttendantID = t.AttendantID
+         WHERE t.GateID = ?${w.sql.replace(/ AND t\.GateID = \?$/, '')}
+         ORDER BY t.TransactionDateTime DESC LIMIT 50) wallet
+       UNION ALL
+       SELECT * FROM (
+         SELECT 'cash' AS method, c.CashTollID AS id, COALESCE(c.ResolvedAt, c.InitiatedAt) AS at, c.LicencePlate AS plate,
+                c.VehicleClass AS vehicleClass, c.Amount AS amount,
+                CASE WHEN c.Status = 'Confirmed' THEN 'Paid' ELSE c.Status END AS outcome,
+                CONCAT(a.FirstName, ' ', a.LastName) AS attendant
+         FROM CashTolls c JOIN Attendants a ON a.AttendantID = c.AttendantID
+         WHERE c.GateID = ?${c.sql.replace(/ AND c\.GateID = \?$/, '')}
+         ORDER BY COALESCE(c.ResolvedAt, c.InitiatedAt) DESC LIMIT 50) cash
+       ORDER BY at DESC LIMIT 50`,
+      [gateId, ...w.p.slice(0, -1), gateId, ...c.p.slice(0, -1)]
+    );
+
+    res.json({
+      gate: {
+        gateId: gate.GateID, name: gate.GateName, location: gate.Location, route: gate.Route,
+        province: gate.Province, isActive: !!gate.IsActive,
+      },
+      tariffs: tariffs.map(t => ({ vehicleClass: t.VehicleClass, amount: parseFloat(t.Amount) })),
+      standing,
+      network: performance.network,
+      gateCount: performance.gates.length,
+      previousPeriod: prevRange,
+      payments,
+      classes,
+      daily,
+      hourly,
+      attendants,
+      recentShifts,
+      topVehicles: topVehicles.map(v => ({
+        vehicleId: v.VehicleID, plate: v.LicencePlate, vehicleClass: v.VehicleClass,
+        owner: `${v.FirstName} ${v.LastName}`, trips: n(v.trips), paid: parseFloat(v.paid) || 0, lastTrip: v.lastTrip,
+      })),
+      recent: recent.map(r => ({ ...r, amount: parseFloat(r.amount) || 0 })),
+    });
+  } catch (err) {
+    console.error('Gate activity error:', err);
+    res.status(500).json({ error: 'Failed to load toll gate activity.' });
   }
 });
 

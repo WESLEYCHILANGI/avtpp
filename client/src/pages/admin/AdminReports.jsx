@@ -1,46 +1,16 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import Tabs from '../../components/Tabs';
 import { DailyRevenueChart, BarList, ProportionBar, Legend, HourlyBars } from '../../components/Charts';
 import { formatMoney, formatDate, VEHICLE_CLASS_LABELS } from '../../utils/format';
+import { RANGES, rangeDates, pct, signedPct, count, TIER_META, TIER_ORDER } from '../../utils/reportRanges';
 import FrequentTravellers from './FrequentTravellers';
 
-// Activity tiers come from the server (traffic vs the network average per gate).
-// Shape carries the meaning in the monochrome theme; the label always says it.
-const TIER_META = {
-  busy: { label: 'Busy', cls: 'badge badge-primary' },
-  moderate: { label: 'Moderate', cls: 'badge' },
-  light: { label: 'Light', cls: 'badge badge-warning' },
-  none: { label: 'No activity', cls: 'badge badge-danger' },
-};
-const TIER_ORDER = ['busy', 'moderate', 'light', 'none'];
-const signedPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%`);
-const count = (v) => (Number(v) || 0).toLocaleString();
 const pad2 = (h) => String(h).padStart(2, '0');
 
-const RANGES = [
-  { key: 'today', label: 'Today', days: 1 },
-  { key: '7d', label: '7 days', days: 7 },
-  { key: '30d', label: '30 days', days: 30 },
-  { key: '90d', label: '90 days', days: 90 },
-  { key: 'all', label: 'All time' },
-  { key: 'custom', label: 'Custom' },
-];
-
-function isoLocal(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function rangeDates(key) {
-  const r = RANGES.find(x => x.key === key);
-  if (!r?.days) return { dateFrom: '', dateTo: '' };
-  const to = new Date();
-  const from = new Date();
-  from.setDate(to.getDate() - (r.days - 1));
-  return { dateFrom: isoLocal(from), dateTo: isoLocal(to) };
-}
-const pct = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
-
 export default function AdminReports() {
+  const navigate = useNavigate();
   const [range, setRange] = useState('30d');
   const [custom, setCustom] = useState(() => rangeDates('30d'));
   const [gateId, setGateId] = useState('');
@@ -318,7 +288,7 @@ export default function AdminReports() {
                       {perf.gates.map(g => (
                         <tr key={g.gateId} className={String(g.gateId) === String(gateId) ? 'is-selected' : undefined}>
                           <td className="num">{g.rank}</td>
-                          <td className="strong">{g.gate}<span className="cell-sub">{g.province} · {g.route}{g.isActive ? '' : ' · inactive'}</span></td>
+                          <td className="strong"><Link to={`/admin/reports/gates/${g.gateId}`}>{g.gate}</Link><span className="cell-sub">{g.province} · {g.route}{g.isActive ? '' : ' · inactive'}</span></td>
                           <td><span className={TIER_META[g.tier].cls}>{TIER_META[g.tier].label}</span></td>
                           <td className="num strong">{count(g.vehicles)}</td>
                           <td className="num">{pct(g.share)}</td>
@@ -328,9 +298,7 @@ export default function AdminReports() {
                           <td className="num">{pct(g.declineRate)}</td>
                           <td className="num">{formatMoney(g.revenue)}</td>
                           <td className="num">
-                            {String(g.gateId) === String(gateId)
-                              ? <button type="button" className="btn btn-outline btn-sm" onClick={() => setGateId('')}>All gates</button>
-                              : <button type="button" className="btn btn-outline btn-sm" onClick={() => setGateId(String(g.gateId))} aria-label={`View ${g.gate}`}>View</button>}
+                            <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate(`/admin/reports/gates/${g.gateId}`)} aria-label={`Open activity for ${g.gate}`}>Open</button>
                           </td>
                         </tr>
                       ))}

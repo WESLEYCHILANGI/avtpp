@@ -111,9 +111,14 @@ async function ensureColumns(conn) {
     'ALTER TABLE Transactions ADD COLUMN ShiftID INT DEFAULT NULL',
     'ALTER TABLE Transactions ADD INDEX idx_tx_shift (ShiftID)',
     // Vehicle class at the time of the charge, so a later reclassification does
-    // not move past revenue to another class. NULL on rows from before this
-    // column existed; reports fall back to the vehicle's current class.
+    // not move past revenue to another class.
     "ALTER TABLE Transactions ADD COLUMN VehicleClass ENUM('Class1_Motorcycle', 'Class2_LightVehicle', 'Class3_Minibus', 'Class4_HeavyBus', 'Class5_LightTruck', 'Class6_HeavyTruck') DEFAULT NULL",
+    // Rows from before that column existed take the vehicle's current class
+    // (once; later runs find none), so reports read Transactions alone.
+    'UPDATE Transactions t JOIN Vehicles v ON v.VehicleID = t.VehicleID SET t.VehicleClass = v.VehicleClass WHERE t.VehicleClass IS NULL',
+    // Covers the revenue report's date-range aggregates, so they read only the
+    // period's index entries instead of every transaction row.
+    'ALTER TABLE Transactions ADD INDEX idx_tx_time_report (TransactionDateTime, GateID, Status, VehicleClass, WaiverID, Amount)',
     // Set when a frequent-traveller waiver covered the trip (Amount is 0).
     'ALTER TABLE Transactions ADD COLUMN WaiverID INT DEFAULT NULL',
     // Reports filter by gate and date; the waiver rule counts trips per
