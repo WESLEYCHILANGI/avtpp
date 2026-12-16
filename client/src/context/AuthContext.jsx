@@ -5,7 +5,7 @@ const AuthContext = createContext(null);
 
 function readStoredTheme() {
   const t = localStorage.getItem('avtpp_theme');
-  return t === 'dark' ? 'dark' : 'light';
+  return t === 'light' ? 'light' : 'dark';
 }
 
 // Read a persisted session synchronously so the correct auth state is available
@@ -28,6 +28,7 @@ function readStoredSession(tokenKey, dataKey) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => readStoredSession('avtpp_token', 'avtpp_user'));
   const [admin, setAdmin] = useState(() => readStoredSession('avtpp_admin_token', 'avtpp_admin'));
+  const [attendant, setAttendant] = useState(() => readStoredSession('avtpp_attendant_token', 'avtpp_attendant'));
   const [loading] = useState(false);
   const [theme, setThemeState] = useState(readStoredTheme);
 
@@ -86,8 +87,38 @@ export function AuthProvider({ children }) {
     setAdmin(null);
   };
 
+  // Signing in clocks the attendant in (the server opens or resumes a shift).
+  const attendantLogin = async (email, password) => {
+    const res = await api.post('/auth/attendant/login', { email, password });
+    const session = { ...res.data.attendant, shiftId: res.data.shift?.ShiftID, clockIn: res.data.shift?.ClockIn };
+    localStorage.setItem('avtpp_attendant_token', res.data.token);
+    localStorage.setItem('avtpp_attendant', JSON.stringify(session));
+    setAttendant(session);
+    return res.data;
+  };
+
+  // Signing out clocks the attendant out. The local session is cleared even if
+  // the request fails, so a dropped connection cannot trap them signed in.
+  // `beforeClear(summary)` runs before the session is cleared, so the caller can
+  // leave the protected page (carrying the shift summary) before the route
+  // guard redirects.
+  const attendantLogout = async (beforeClear) => {
+    let summary = null;
+    try {
+      const res = await api.post('/attendant/logout', {}, 'attendant');
+      summary = res.data.shift;
+    } catch (err) {
+      console.error('Clock-out request failed:', err);
+    }
+    beforeClear?.(summary);
+    localStorage.removeItem('avtpp_attendant_token');
+    localStorage.removeItem('avtpp_attendant');
+    setAttendant(null);
+    return summary;
+  };
+
   return (
-    <AuthContext.Provider value={{ user, admin, loading, login, register, logout, adminLogin, adminLogout, updateUser, theme, setTheme, toggleTheme }}>
+    <AuthContext.Provider value={{ user, admin, attendant, loading, login, register, logout, adminLogin, adminLogout, attendantLogin, attendantLogout, updateUser, theme, setTheme, toggleTheme }}>
       {children}
     </AuthContext.Provider>
   );

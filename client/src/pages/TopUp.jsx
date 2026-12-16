@@ -1,12 +1,18 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { formatMoney } from '../utils/format';
+import './motorist.css';
 
 const PROVIDERS = [
-  { value: 'MTN_Money', label: 'MTN Mobile Money', color: '#ffcc00' },
-  { value: 'Airtel_Money', label: 'Airtel Money', color: '#e40000' },
-  { value: 'Zamtel_Kwacha', label: 'Zamtel Kwacha', color: '#00a651' },
+  { value: 'MTN_Money', label: 'MTN Mobile Money', detail: 'Approve with your MoMo PIN' },
+  { value: 'Airtel_Money', label: 'Airtel Money', detail: 'Approve with your Airtel Money PIN' },
+  { value: 'Zamtel_Kwacha', label: 'Zamtel Kwacha', detail: 'Approve with your Zamtel Kwacha PIN' },
 ];
+
+const MIN_TOPUP = 10;
+const MAX_TOPUP = 50000;
+const quickAmounts = [50, 100, 200, 500];
 
 export default function TopUp() {
   const [amount, setAmount] = useState('');
@@ -15,9 +21,17 @@ export default function TopUp() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  const [balance, setBalance] = useState(null);
   const navigate = useNavigate();
 
-  const quickAmounts = [50, 100, 200, 500, 1000, 2000];
+  // Current balance, used for the "New balance" preview.
+  useEffect(() => {
+    let alive = true;
+    api.get('/wallet/balance')
+      .then((res) => { if (alive) setBalance(res.data.balance); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -32,6 +46,7 @@ export default function TopUp() {
         phoneNumber,
       });
       setResult(res.data);
+      if (res.data?.newBalance != null) setBalance(parseFloat(res.data.newBalance));
     } catch (err) {
       setError(err.message || 'Top-up failed.');
     } finally {
@@ -39,42 +54,43 @@ export default function TopUp() {
     }
   };
 
+  const value = parseFloat(amount);
+  const hasValue = Number.isFinite(value) && value > 0;
+  const outOfRange = hasValue && (value < MIN_TOPUP || value > MAX_TOPUP);
+  const amountLabel = formatMoney(hasValue ? value : 0);
+  const newBalance = balance != null ? formatMoney(balance + (hasValue ? value : 0)) : '—';
+
   if (result) {
     return (
-      <div style={{ maxWidth: '500px', margin: '0 auto' }}>
-        <div className="card">
-          <div className="card-body" style={{ textAlign: 'center', padding: '40px' }}>
-            <h2 style={{ color: 'var(--success-600)', marginBottom: '8px' }}>Top-Up Successful!</h2>
-            <p style={{ color: 'var(--gray-500)', marginBottom: '24px' }}>
-              K{parseFloat(result.amount).toFixed(2)} has been added to your wallet
-            </p>
-            <div style={{ background: 'var(--gray-50)', borderRadius: 'var(--radius-md)', padding: '20px', marginBottom: '24px', textAlign: 'left' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                <span style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>Amount</span>
-                <span style={{ fontWeight: 700 }}>K{parseFloat(result.amount).toFixed(2)} ZMW</span>
+      <div className="mo-page">
+        <div className="mo-result">
+          <section className="receipt-card" aria-live="polite">
+            <div className="receipt-head">
+              <div className="receipt-mark ok">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                <span style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>Provider</span>
-                <span style={{ fontWeight: 600 }}>{result.provider?.replace('_', ' ')}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                <span style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>Reference</span>
-                <span style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{result.transactionRef}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>New Balance</span>
-                <span style={{ fontWeight: 800, color: 'var(--success-600)' }}>K{parseFloat(result.newBalance).toFixed(2)}</span>
+              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--ok-fg)' }}>Top-Up Successful!</h2>
+              <div className="receipt-amount">{formatMoney(result.amount)}</div>
+              <div className="muted" style={{ fontSize: '13px' }}>
+                K{parseFloat(result.amount).toFixed(2)} has been added to your wallet
               </div>
             </div>
-            {result.mode === 'simulation' && (
-              <div className="alert alert-info" style={{ marginBottom: '20px' }}>
-                This is a simulated transaction (demo mode)
-              </div>
-            )}
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-              <button className="btn btn-primary" onClick={() => navigate('/dashboard')}>Dashboard</button>
-              <button className="btn btn-outline" onClick={() => { setResult(null); setAmount(''); }}>Top Up Again</button>
+            <div className="receipt-rule" />
+            <dl className="receipt-dl">
+              <div><dt>Amount</dt><dd className="mono">K{parseFloat(result.amount).toFixed(2)} ZMW</dd></div>
+              <div><dt>Provider</dt><dd>{result.provider?.replace('_', ' ')}</dd></div>
+              <div><dt>Reference</dt><dd className="mono">{result.transactionRef}</dd></div>
+              <div><dt>New Balance</dt><dd className="mono" style={{ color: 'var(--ok-fg)' }}>K{parseFloat(result.newBalance).toFixed(2)}</dd></div>
+            </dl>
+          </section>
+          {result.mode === 'simulation' && (
+            <div className="alert alert-info" style={{ marginBottom: 0 }}>
+              This is a simulated transaction (demo mode)
             </div>
+          )}
+          <div className="actions">
+            <button className="btn btn-primary btn-lg" onClick={() => navigate('/dashboard')}>Dashboard</button>
+            <button className="btn btn-outline btn-lg" onClick={() => { setResult(null); setAmount(''); }}>Top Up Again</button>
           </div>
         </div>
       </div>
@@ -82,69 +98,77 @@ export default function TopUp() {
   }
 
   return (
-    <div style={{ maxWidth: '500px', margin: '0 auto' }}>
-      <div className="card">
-        <div className="card-header">
-          <h3>Top Up Wallet</h3>
-        </div>
-        <div className="card-body">
-          {error && <div className="alert alert-danger">{error}</div>}
-
-          <div className="alert alert-info" style={{ marginBottom: '20px' }}>
-            Simulation mode — no real charges will be made
-          </div>
-
-          <form onSubmit={handleSubmit}>
-            {/* Quick Amount Selection */}
-            <div className="form-group">
-              <label>Select Amount (ZMW)</label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '10px' }}>
-                {quickAmounts.map((qa) => (
-                  <button key={qa} type="button" className={`btn ${amount === String(qa) ? 'btn-primary' : 'btn-outline'} btn-sm`}
-                    onClick={() => setAmount(String(qa))}>
-                    K{qa}
-                  </button>
-                ))}
-              </div>
-              <input type="number" className="form-input" placeholder="Or enter custom amount" value={amount}
-                onChange={(e) => setAmount(e.target.value)} min="10" max="50000" required />
-            </div>
-
-            {/* Provider Selection */}
-            <div className="form-group">
-              <label>Mobile Money Provider</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {PROVIDERS.map((p) => (
-                  <label key={p.value} style={{
-                    display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 16px',
-                    border: `2px solid ${provider === p.value ? 'var(--primary-400)' : 'var(--gray-200)'}`,
-                    borderRadius: 'var(--radius-md)', cursor: 'pointer',
-                    background: provider === p.value ? 'var(--primary-50)' : 'var(--white)',
-                    transition: 'all 0.15s ease',
-                  }}>
-                    <input type="radio" name="provider" value={p.value} checked={provider === p.value}
-                      onChange={(e) => setProvider(e.target.value)} style={{ accentColor: 'var(--primary-500)' }} />
-                    <div style={{ width: '28px', height: '28px', borderRadius: '6px', background: p.color, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '0.7rem', fontWeight: 800 }}>
-                      {p.label.charAt(0)}
-                    </div>
-                    <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{p.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label>Phone Number</label>
-              <input type="tel" className="form-input" placeholder="+260 97X XXX XXX" value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)} required />
-            </div>
-
-            <button type="submit" className="btn btn-accent btn-full btn-lg" disabled={loading || !amount} id="topup-submit">
-              {loading ? 'Processing Payment...' : `Top Up K${amount || '0'}.00`}
-            </button>
-          </form>
+    <div className="mo-page">
+      <div className="page-head">
+        <div>
+          <h2>Top up wallet</h2>
+          <p>Add money to your toll wallet from mobile money</p>
         </div>
       </div>
+
+      <div className="alert alert-info" style={{ marginBottom: 0 }}>
+        Simulation mode — no real charges will be made
+      </div>
+
+      {error && <div className="alert alert-danger" role="alert" style={{ marginBottom: 0 }}>{error}</div>}
+
+      <form onSubmit={handleSubmit} className="mo-topup">
+        <div className="mo-cols">
+          {/* Amount */}
+          <div className="mo-stack">
+            <div className="amount-hero">
+              <span className="k">Amount</span>
+              <span className="v" aria-live="polite">{amountLabel}</span>
+              <span className="k">New balance <span className="mono">{newBalance}</span></span>
+            </div>
+
+            <div className="quick-amounts" role="group" aria-label="Quick amounts">
+              {quickAmounts.map((qa) => (
+                <button key={qa} type="button" aria-pressed={amount === String(qa)} onClick={() => setAmount(String(qa))}>
+                  K{qa}
+                </button>
+              ))}
+            </div>
+
+            <div className="mo-field">
+              <label htmlFor="topup-amount">Or enter an amount (ZMW)</label>
+              <input id="topup-amount" type="number" inputMode="decimal" className="form-input mono" placeholder="e.g. 150"
+                value={amount} onChange={(e) => setAmount(e.target.value)} min={MIN_TOPUP} max={MAX_TOPUP} step="0.01" required />
+              <span className={`hint${outOfRange ? ' bad' : ''}`}>Minimum K10.00, maximum K50,000.00 per top-up.</span>
+            </div>
+          </div>
+
+          {/* Method + number + pay */}
+          <div className="mo-stack">
+            <fieldset className="mo-methods">
+              <legend className="mo-legend">Pay with</legend>
+              {PROVIDERS.map((p) => (
+                <button key={p.value} type="button" className="method-option" aria-pressed={provider === p.value}
+                  onClick={() => setProvider(p.value)}>
+                  <span className="ring" aria-hidden="true" />
+                  <span style={{ flex: '1 1 auto' }}>
+                    <span className="name">{p.label}</span>
+                    <span className="detail">{p.detail}</span>
+                  </span>
+                </button>
+              ))}
+            </fieldset>
+
+            <div className="mo-field">
+              <label htmlFor="topup-phone">Mobile money number</label>
+              <input id="topup-phone" type="tel" className="form-input" placeholder="+260 97X XXX XXX" value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)} autoComplete="tel" required />
+            </div>
+
+            <div className="mo-pay">
+              <button type="submit" className="btn btn-primary btn-xl" disabled={loading || !amount} id="topup-submit">
+                {loading ? 'Processing Payment...' : `Pay ${amountLabel}`}
+              </button>
+              <p className="mo-fine">You will approve the payment on your phone.</p>
+            </div>
+          </div>
+        </div>
+      </form>
     </div>
   );
 }

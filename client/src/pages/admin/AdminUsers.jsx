@@ -98,10 +98,10 @@ export default function AdminUsers() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="page-head">
         <div>
-          <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--gray-900)' }}>User Management</h2>
-          <p style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>{total} registered user{total !== 1 ? 's' : ''}</p>
+          <div className="eyebrow">{total} registered road user{total !== 1 ? 's' : ''}</div>
+          <h2>Road user accounts</h2>
         </div>
         <form onSubmit={handleSearch} style={{ display: 'flex', gap: '8px' }}>
           <input

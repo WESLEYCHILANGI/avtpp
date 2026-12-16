@@ -2,7 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 
 // Layout
 import Layout from './components/Layout';
-import { ProtectedRoute, AdminProtectedRoute, GuestRoute } from './components/ProtectedRoute';
+import { ProtectedRoute, AdminProtectedRoute, AttendantProtectedRoute, GuestRoute } from './components/ProtectedRoute';
 
 // User Pages
 import Login from './pages/Login';
@@ -22,6 +22,17 @@ import AdminUsers from './pages/admin/AdminUsers';
 import AdminGates from './pages/admin/AdminGates';
 import AdminTariffs from './pages/admin/AdminTariffs';
 import AdminReports from './pages/admin/AdminReports';
+import AdminAttendants from './pages/admin/AdminAttendants';
+import AdminShifts from './pages/admin/AdminShifts';
+import AdminTransactions from './pages/admin/AdminTransactions';
+import AdminGateSimulator from './pages/admin/AdminGateSimulator';
+
+// Toll Attendant Pages
+import AttendantLogin from './pages/attendant/AttendantLogin';
+import AttendantConsole from './pages/attendant/AttendantConsole';
+import AttendantHistory from './pages/attendant/AttendantHistory';
+import AttendantSettings from './pages/attendant/AttendantSettings';
+import LaneDisplay from './pages/attendant/LaneDisplay';
 
 // Styles
 import './App.css';
@@ -167,6 +178,88 @@ function App() {
               <AdminReports />
             </Layout>
           </AdminProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/attendants"
+        element={
+          <AdminProtectedRoute>
+            <Layout isAdmin>
+              <AdminAttendants />
+            </Layout>
+          </AdminProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/shifts"
+        element={
+          <AdminProtectedRoute>
+            <Layout isAdmin>
+              <AdminShifts />
+            </Layout>
+          </AdminProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/admin/transactions"
+        element={
+          <AdminProtectedRoute>
+            <Layout isAdmin>
+              <AdminTransactions />
+            </Layout>
+          </AdminProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/gate-simulator"
+        element={
+          <AdminProtectedRoute>
+            <Layout isAdmin>
+              <AdminGateSimulator />
+            </Layout>
+          </AdminProtectedRoute>
+        }
+      />
+
+      {/* ── Toll Attendant Routes ── */}
+      <Route
+        path="/attendant/display"
+        element={
+          <AttendantProtectedRoute>
+            <LaneDisplay />
+          </AttendantProtectedRoute>
+        }
+      />
+      <Route path="/attendant/login" element={<AttendantLogin />} />
+      <Route
+        path="/attendant"
+        element={
+          <AttendantProtectedRoute>
+            <Layout isAttendant>
+              <AttendantConsole />
+            </Layout>
+          </AttendantProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendant/history"
+        element={
+          <AttendantProtectedRoute>
+            <Layout isAttendant>
+              <AttendantHistory />
+            </Layout>
+          </AttendantProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendant/settings"
+        element={
+          <AttendantProtectedRoute>
+            <Layout isAttendant>
+              <AttendantSettings />
+            </Layout>
+          </AttendantProtectedRoute>
         }
       />
 

@@ -105,12 +105,27 @@ async function ensureColumns(conn) {
     // Soft-delete flag so a vehicle with toll history can be removed from the
     // user's view without deleting the (financial) transaction records.
     'ALTER TABLE Vehicles ADD COLUMN IsActive TINYINT(1) NOT NULL DEFAULT 1',
+    // Attendant attribution: the attendant/shift on duty at the gate when an
+    // online (wallet) toll was charged. NULL when no attendant was on duty.
+    'ALTER TABLE Transactions ADD COLUMN AttendantID INT DEFAULT NULL',
+    'ALTER TABLE Transactions ADD COLUMN ShiftID INT DEFAULT NULL',
+    'ALTER TABLE Transactions ADD INDEX idx_tx_shift (ShiftID)',
+    // Vehicle class at the time of the charge, so a later reclassification does
+    // not move past revenue to another class. NULL on rows from before this
+    // column existed; reports fall back to the vehicle's current class.
+    "ALTER TABLE Transactions ADD COLUMN VehicleClass ENUM('Class1_Motorcycle', 'Class2_LightVehicle', 'Class3_Minibus', 'Class4_HeavyBus', 'Class5_LightTruck', 'Class6_HeavyTruck') DEFAULT NULL",
+    // Set when a frequent-traveller waiver covered the trip (Amount is 0).
+    'ALTER TABLE Transactions ADD COLUMN WaiverID INT DEFAULT NULL',
+    // Reports filter by gate and date; the waiver rule counts trips per
+    // vehicle per gate in a rolling window.
+    'ALTER TABLE Transactions ADD INDEX idx_tx_gate_time (GateID, TransactionDateTime)',
+    'ALTER TABLE Transactions ADD INDEX idx_tx_vehicle_gate_time (VehicleID, GateID, TransactionDateTime)',
   ];
   for (const sql of statements) {
     try {
       await conn.query(sql);
     } catch (err) {
-      if (err.code !== 'ER_DUP_FIELDNAME') {
+      if (err.code !== 'ER_DUP_FIELDNAME' && err.code !== 'ER_DUP_KEYNAME') {
         console.log('ℹ️  ensureColumns:', err.code || err.message);
       }
     }

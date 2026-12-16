@@ -4,27 +4,34 @@ const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
 // Auth endpoints where a 401 is a normal business response (wrong password,
 // etc.) rather than an expired session — must NOT trigger an auto-logout.
-const AUTH_ENDPOINT = /^\/auth\/(login|register|forgot-password|admin\/login)/;
+const AUTH_ENDPOINT = /^\/auth\/(login|register|forgot-password|reset-password|admin\/login|attendant\/login)/;
+
+// Session storage per role. The last argument of api.get/post/put/delete is
+// the role: falsy = road user, true = admin, 'attendant' = toll attendant.
+const SESSIONS = {
+  user: { tokenKey: 'avtpp_token', dataKey: 'avtpp_user', loginPath: '/login' },
+  admin: { tokenKey: 'avtpp_admin_token', dataKey: 'avtpp_admin', loginPath: '/admin/login' },
+  attendant: { tokenKey: 'avtpp_attendant_token', dataKey: 'avtpp_attendant', loginPath: '/attendant/login' },
+};
+
+function sessionFor(role) {
+  if (role === 'attendant') return SESSIONS.attendant;
+  return role ? SESSIONS.admin : SESSIONS.user;
+}
 
 // Session expired / token rejected on an authenticated request: clear the
 // stored session and send the user to the appropriate login screen.
-function handleSessionExpiry(isAdmin) {
-  const loginPath = isAdmin ? '/admin/login' : '/login';
-  if (isAdmin) {
-    localStorage.removeItem('avtpp_admin_token');
-    localStorage.removeItem('avtpp_admin');
-  } else {
-    localStorage.removeItem('avtpp_token');
-    localStorage.removeItem('avtpp_user');
-  }
-  if (window.location.pathname !== loginPath) {
-    window.location.assign(loginPath);
+function handleSessionExpiry(session) {
+  localStorage.removeItem(session.tokenKey);
+  localStorage.removeItem(session.dataKey);
+  if (window.location.pathname !== session.loginPath) {
+    window.location.assign(session.loginPath);
   }
 }
 
-async function request(method, path, data = null, isAdmin = false) {
-  const tokenKey = isAdmin ? 'avtpp_admin_token' : 'avtpp_token';
-  const token = localStorage.getItem(tokenKey);
+async function request(method, path, data = null, role = false) {
+  const session = sessionFor(role);
+  const token = localStorage.getItem(session.tokenKey);
 
   const config = {
     method,
@@ -52,7 +59,7 @@ async function request(method, path, data = null, isAdmin = false) {
   if (!res.ok) {
     // A token was sent but rejected on a protected route → the session expired.
     if ((res.status === 401 || res.status === 403) && token && !AUTH_ENDPOINT.test(path)) {
-      handleSessionExpiry(isAdmin);
+      handleSessionExpiry(session);
       throw { status: res.status, message: 'Your session has expired. Please log in again.', data: json };
     }
     throw { status: res.status, message: json.error || 'Request failed', data: json };
@@ -62,10 +69,10 @@ async function request(method, path, data = null, isAdmin = false) {
 }
 
 const api = {
-  get: (path, isAdmin) => request('GET', path, null, isAdmin),
-  post: (path, data, isAdmin) => request('POST', path, data, isAdmin),
-  put: (path, data, isAdmin) => request('PUT', path, data, isAdmin),
-  delete: (path, isAdmin) => request('DELETE', path, null, isAdmin),
+  get: (path, role) => request('GET', path, null, role),
+  post: (path, data, role) => request('POST', path, data, role),
+  put: (path, data, role) => request('PUT', path, data, role),
+  delete: (path, role) => request('DELETE', path, null, role),
 };
 
 export default api;

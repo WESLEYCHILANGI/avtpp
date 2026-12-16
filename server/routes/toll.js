@@ -3,13 +3,18 @@ const router = express.Router();
 const { query, getPool } = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
 const { authenticateGate } = require('../middleware/gateAuth');
+const { findOnDutyShift } = require('../utils/shifts');
 
 // ── Core toll deduction logic (shared by both entry points) ──
 // Given an open connection plus a resolved vehicle and gate row, looks up the
 // tariff, locks the owner's wallet, deducts (or records a failed attempt),
 // writes the transaction and notifications, and commits.
 // Returns { ok, code, body } — the caller maps this to an HTTP response.
-async function executeToll(conn, vehicle, gate) {
+// `attribution` ({ attendantId, shiftId }) credits the toll to the attendant on
+// duty at the gate, so it appears on their console and in their collections.
+async function executeToll(conn, vehicle, gate, attribution = {}) {
+  const attendantId = attribution.attendantId || null;
+  const shiftId = attribution.shiftId || null;
   // Look up tariff for this vehicle class at this gate
   const [tariffs] = await conn.execute(
     'SELECT * FROM TariffRates WHERE GateID = ? AND VehicleClass = ?',
@@ -35,6 +40,50 @@ async function executeToll(conn, vehicle, gate) {
     const account = accounts[0];
     const currentBalance = parseFloat(account.Balance);
 
+    // Frequent-traveller waiver: free passage at this plaza while it is active.
+    // The trip is still recorded (Amount 0, WaiverID set) for the audit trail.
+    const [waivers] = await conn.execute(
+      `SELECT WaiverID, ValidTo FROM Waivers
+       WHERE VehicleID = ? AND GateID = ? AND Status = 'Active' AND ValidFrom <= NOW() AND ValidTo > NOW()
+       ORDER BY ValidTo DESC LIMIT 1`,
+      [vehicle.VehicleID, gate.GateID]
+    );
+    if (waivers.length > 0) {
+      const waiver = waivers[0];
+      const [wResult] = await conn.execute(
+        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID, VehicleClass, WaiverID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [account.AccountID, vehicle.VehicleID, gate.GateID, 0, 'Completed', 'ZMW', currentBalance, attendantId, shiftId, vehicle.VehicleClass, waiver.WaiverID]
+      );
+      await conn.execute(
+        'INSERT INTO Notifications (UserID, Title, Message, Type) VALUES (?, ?, ?, ?)',
+        [vehicle.UserID, 'Toll Waived',
+         `No toll charged at ${gate.GateName} for vehicle ${vehicle.LicencePlate} (frequent-traveller waiver). Balance: K${currentBalance.toFixed(2)}.`,
+         'toll_deduction']
+      );
+      await conn.commit();
+      return {
+        ok: true,
+        code: 200,
+        body: {
+          message: 'Toll waived (frequent-traveller waiver).',
+          transaction: {
+            transactionId: wResult.insertId,
+            gate: gate.GateName,
+            vehicle: vehicle.LicencePlate,
+            amount: 0,
+            tariff: tariffAmount,
+            currency: 'ZMW',
+            newBalance: currentBalance,
+            status: 'Completed',
+            waived: true,
+            waiverId: waiver.WaiverID,
+            waiverValidTo: waiver.ValidTo,
+            barrierSignal: 'RAISE'
+          }
+        }
+      };
+    }
+
     if (currentBalance >= tariffAmount) {
       // Sufficient balance — deduct
       const newBalance = currentBalance - tariffAmount;
@@ -45,8 +94,8 @@ async function executeToll(conn, vehicle, gate) {
       );
 
       const [txResult] = await conn.execute(
-        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Completed', 'ZMW', newBalance]
+        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID, VehicleClass) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Completed', 'ZMW', newBalance, attendantId, shiftId, vehicle.VehicleClass]
       );
 
       await conn.execute(
@@ -87,9 +136,9 @@ async function executeToll(conn, vehicle, gate) {
       };
     } else {
       // Insufficient balance — record failed transaction
-      await conn.execute(
-        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Failed', 'ZMW', currentBalance]
+      const [failResult] = await conn.execute(
+        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID, VehicleClass) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Failed', 'ZMW', currentBalance, attendantId, shiftId, vehicle.VehicleClass]
       );
 
       await conn.execute(
@@ -106,6 +155,7 @@ async function executeToll(conn, vehicle, gate) {
         code: 402,
         body: {
           error: 'Insufficient wallet balance.',
+          transactionId: failResult.insertId,
           required: tariffAmount,
           currentBalance,
           shortfall: tariffAmount - currentBalance,
@@ -150,7 +200,8 @@ router.post('/process', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Toll gate not found or inactive.' });
     }
 
-    const result = await executeToll(conn, vehicles[0], gates[0]);
+    const attribution = await findOnDutyShift(gates[0].GateID);
+    const result = await executeToll(conn, vehicles[0], gates[0], attribution);
     const processingTimeMs = Date.now() - startTime;
 
     return res.status(result.code).json({ ...result.body, processingTimeMs });
@@ -177,24 +228,9 @@ router.post('/gate-trigger', authenticateGate, async (req, res) => {
   }
 });
 
-// ── POST /api/toll/gate-scan ──
-// Gate Scan on the Simulate Toll page. Runs the same automated flow as the
-// device endpoint above, but under the road user's own session and only for
-// their own vehicles, so the gate device key never leaves the server and one
-// user cannot charge a toll to another user's vehicle.
-router.post('/gate-scan', authenticateToken, async (req, res) => {
-  try {
-    const result = await processGateScan(req.body.licencePlate, req.body.gateId, req.user.userId);
-    return res.status(result.code).json(result.body);
-  } catch (err) {
-    console.error('Gate scan error:', err);
-    res.status(500).json({ error: 'Toll processing failed.' });
-  }
-});
-
-// Automated gate flow shared by the two routes above. When ownerUserId is given,
-// a plate registered to a different user is refused. Returns { code, body }.
-async function processGateScan(licencePlate, gateId, ownerUserId = null) {
+// Gate scan shared by the device endpoint above and the admin gate simulator
+// (routes/admin.js). Returns { code, body }; throws on unexpected errors.
+async function processGateScan(licencePlate, gateId) {
   if (!licencePlate || !gateId) {
     return { code: 400, body: { error: 'Licence plate and Gate ID are required.' } };
   }
@@ -219,16 +255,6 @@ async function processGateScan(licencePlate, gateId, ownerUserId = null) {
         }
       };
     }
-    if (ownerUserId && vehicles[0].UserID !== ownerUserId) {
-      return {
-        code: 403,
-        body: {
-          error: 'This plate is registered to another account. You can only simulate a scan for your own vehicles.',
-          licencePlate: plate,
-          barrierSignal: 'CLOSED'
-        }
-      };
-    }
 
     // Verify gate exists and is active
     const [gates] = await conn.execute(
@@ -239,7 +265,8 @@ async function processGateScan(licencePlate, gateId, ownerUserId = null) {
       return { code: 404, body: { error: 'Toll gate not found or inactive.' } };
     }
 
-    const result = await executeToll(conn, vehicles[0], gates[0]);
+    const attribution = await findOnDutyShift(gates[0].GateID);
+    const result = await executeToll(conn, vehicles[0], gates[0], attribution);
     const processingTimeMs = Date.now() - startTime;
 
     return { code: result.code, body: { ...result.body, processingTimeMs } };
@@ -278,3 +305,4 @@ router.get('/tariffs/:gateId', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.processGateScan = processGateScan;
