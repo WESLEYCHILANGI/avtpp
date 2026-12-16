@@ -73,6 +73,11 @@ export default function Login() {
         <p className="auth-alt">
           Don&#39;t have an account? <Link to="/register">Create Account</Link>
         </p>
+        <p className="auth-alt quiet">
+          Staff: <Link to="/admin/login">Administrator sign-in</Link>
+          <span className="sep" aria-hidden="true">·</span>
+          <Link to="/attendant/login">Attendant sign-in</Link>
+        </p>
       </form>
     </AuthShell>
   );
