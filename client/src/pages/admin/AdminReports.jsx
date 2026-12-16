@@ -1,8 +1,22 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../../services/api';
 import Tabs from '../../components/Tabs';
-import { DailyRevenueChart, BarList, ProportionBar, Legend } from '../../components/Charts';
+import { DailyRevenueChart, BarList, ProportionBar, Legend, HourlyBars } from '../../components/Charts';
 import { formatMoney, formatDate, VEHICLE_CLASS_LABELS } from '../../utils/format';
+import FrequentTravellers from './FrequentTravellers';
+
+// Activity tiers come from the server (traffic vs the network average per gate).
+// Shape carries the meaning in the monochrome theme; the label always says it.
+const TIER_META = {
+  busy: { label: 'Busy', cls: 'badge badge-primary' },
+  moderate: { label: 'Moderate', cls: 'badge' },
+  light: { label: 'Light', cls: 'badge badge-warning' },
+  none: { label: 'No activity', cls: 'badge badge-danger' },
+};
+const TIER_ORDER = ['busy', 'moderate', 'light', 'none'];
+const signedPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%`);
+const count = (v) => (Number(v) || 0).toLocaleString();
+const pad2 = (h) => String(h).padStart(2, '0');
 
 const RANGES = [
   { key: 'today', label: 'Today', days: 1 },
@@ -87,11 +101,25 @@ export default function AdminReports() {
 
   const classRows = useMemo(() => (report?.revenueByClass || []).map(c => ({
     cls: c.VehicleClass, label: VEHICLE_CLASS_LABELS[c.VehicleClass] || c.VehicleClass,
-    count: Number(c.count), revenue: parseFloat(c.revenue) || 0,
+    vehicles: c.vehiclesCharged, walletCharged: c.walletCharged, cashCharged: c.cashCharged,
+    waived: c.waived, declined: c.declined,
+    wallet: c.walletRevenue, cash: c.cashRevenue, revenue: c.revenue,
+    rate: c.rateMin == null ? '—' : c.rateMin === c.rateMax ? formatMoney(c.rateMin) : `${formatMoney(c.rateMin)}–${formatMoney(c.rateMax)}`,
   })), [report]);
+  const classTotals = useMemo(() => classRows.reduce((t, c) => ({
+    vehicles: t.vehicles + c.vehicles, waived: t.waived + c.waived, declined: t.declined + c.declined,
+    wallet: t.wallet + c.wallet, cash: t.cash + c.cash, revenue: t.revenue + c.revenue,
+  }), { vehicles: 0, waived: 0, declined: 0, wallet: 0, cash: 0, revenue: 0 }), [classRows]);
+
+  const perf = report?.performance;
+  const selectedPerf = gateId ? perf?.gates.find(g => String(g.gateId) === String(gateId)) : null;
+  const peakHour = report?.hourly?.reduce((a, b) => (b.vehicles > a.vehicles ? b : a), { hour: 0, vehicles: 0 });
+  const prevLabel = perf?.previousPeriod
+    ? `vs ${formatDate(`${perf.previousPeriod.from}T00:00:00`)} – ${formatDate(`${perf.previousPeriod.to}T00:00:00`)}`
+    : 'No earlier period to compare';
 
   const combined = s?.combinedRevenue || 0;
-  const tollCount = (s?.completedCount || 0) + (s?.cashTransactions || 0);
+  const tollCount = (s?.chargedCount ?? s?.completedCount ?? 0) + (s?.cashTransactions || 0);
   const busiest = gateRows[0];
   const periodLabel = report?.daily
     ? (range === 'all' ? `All time · daily chart shows ${formatDate(`${report.daily.from}T00:00:00`)} – ${formatDate(`${report.daily.to}T00:00:00`)}`
@@ -226,6 +254,110 @@ export default function AdminReports() {
             </div>
           </div>
 
+          {perf && (
+            <div className="card section-gap" id="gate-performance">
+              <div className="card-header">
+                <div>
+                  <h3>Toll gate performance</h3>
+                  <div className="card-subtitle">
+                    Vehicles passed per gate against the network average of {count(Math.round(perf.network.averagePerGate))} per active gate.
+                    Busy is {Math.round(perf.network.thresholds.busyAtOrAbove * 100)}% of the average or more; light is below {Math.round(perf.network.thresholds.lightBelow * 100)}%.
+                  </div>
+                </div>
+                <div className="tier-summary" aria-label="Gates per activity tier">
+                  {TIER_ORDER.map(t => <span key={t} className={TIER_META[t].cls}>{TIER_META[t].label} · {perf.network.tierCounts[t]}</span>)}
+                </div>
+              </div>
+
+              {selectedPerf && (
+                <div className="card-body">
+                  <div className="stats-grid kpi-6" style={{ marginBottom: 0 }}>
+                    <div className="stat-card hero">
+                      <div className="stat-value"><span className={TIER_META[selectedPerf.tier].cls}>{TIER_META[selectedPerf.tier].label}</span></div>
+                      <div className="stat-label">Activity level</div>
+                      <div className="stat-meta">#{selectedPerf.rank} of {perf.gates.length} gates by traffic</div>
+                    </div>
+                    <div className="stat-card">
+                      <div className="stat-value">{count(selectedPerf.vehicles)}</div>
+                      <div className="stat-label">Vehicles passed</div>
+                      <div className="stat-meta">{selectedPerf.vsAverage == null ? '—' : `${selectedPerf.vsAverage.toFixed(2)}× the network average`}</div>
+                    </div>
+                    <div className="stat-card">
+                      <div className="stat-value">{signedPct(selectedPerf.change)}</div>
+                      <div className="stat-label">Traffic trend</div>
+                      <div className="stat-meta">{prevLabel}</div>
+                    </div>
+                    <div className="stat-card">
+                      <div className="stat-value">{pct(selectedPerf.heavyShare)}</div>
+                      <div className="stat-label">Heavy vehicles (Class 4–6)</div>
+                      <div className="stat-meta">Network: {pct(perf.network.heavyShare)}</div>
+                    </div>
+                    <div className="stat-card">
+                      <div className="stat-value">{peakHour?.vehicles ? `${pad2(peakHour.hour)}:00` : '—'}</div>
+                      <div className="stat-label">Busiest hour</div>
+                      <div className="stat-meta">{peakHour?.vehicles ? `${count(peakHour.vehicles)} vehicles in that hour` : 'No traffic in this period'}</div>
+                    </div>
+                    <div className="stat-card">
+                      <div className="stat-value">{formatMoney(selectedPerf.revenue)}</div>
+                      <div className="stat-label">Revenue</div>
+                      <div className="stat-meta">{pct(selectedPerf.share)} of network traffic</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="card-body flush">
+                <div className="table-container table-scroll">
+                  <table className="data-table perf-table">
+                    <thead><tr>
+                      <th className="num">#</th><th>Toll gate</th><th>Activity</th><th className="num">Vehicles</th>
+                      <th className="num">Share</th><th className="num">vs average</th><th className="num">Trend</th>
+                      <th className="num">Heavy</th><th className="num">Declined</th><th className="num">Revenue</th><th></th>
+                    </tr></thead>
+                    <tbody>
+                      {perf.gates.map(g => (
+                        <tr key={g.gateId} className={String(g.gateId) === String(gateId) ? 'is-selected' : undefined}>
+                          <td className="num">{g.rank}</td>
+                          <td className="strong">{g.gate}<span className="cell-sub">{g.province} · {g.route}{g.isActive ? '' : ' · inactive'}</span></td>
+                          <td><span className={TIER_META[g.tier].cls}>{TIER_META[g.tier].label}</span></td>
+                          <td className="num strong">{count(g.vehicles)}</td>
+                          <td className="num">{pct(g.share)}</td>
+                          <td className="num">{g.vsAverage == null ? '—' : `${g.vsAverage.toFixed(2)}×`}</td>
+                          <td className="num">{signedPct(g.change)}</td>
+                          <td className="num">{pct(g.heavyShare)}</td>
+                          <td className="num">{pct(g.declineRate)}</td>
+                          <td className="num">{formatMoney(g.revenue)}</td>
+                          <td className="num">
+                            {String(g.gateId) === String(gateId)
+                              ? <button type="button" className="btn btn-outline btn-sm" onClick={() => setGateId('')}>All gates</button>
+                              : <button type="button" className="btn btn-outline btn-sm" onClick={() => setGateId(String(g.gateId))} aria-label={`View ${g.gate}`}>View</button>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot><tr>
+                      <td></td><td>All toll gates</td><td></td>
+                      <td className="num">{count(perf.network.totalVehicles)}</td><td className="num">100%</td><td></td>
+                      <td className="num">{perf.network.previousVehicles ? signedPct((perf.network.totalVehicles - perf.network.previousVehicles) / perf.network.previousVehicles) : '—'}</td>
+                      <td className="num">{pct(perf.network.heavyShare)}</td><td></td>
+                      <td className="num">{formatMoney(perf.gates.reduce((t, g) => t + g.revenue, 0))}</td><td></td>
+                    </tr></tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="card section-gap">
+            <div className="card-header">
+              <div>
+                <h3>Traffic by hour of day</h3>
+                <div className="card-subtitle">Vehicles passed {gateName ? `at ${gateName}` : 'across all toll gates'} in the period. Quiet hours suit maintenance work.</div>
+              </div>
+            </div>
+            <div className="card-body"><HourlyBars hours={report.hourly} /></div>
+          </div>
+
           <div className="grid-halves">
             <div className="card">
               <div className="card-header">
@@ -241,16 +373,21 @@ export default function AdminReports() {
               </div>
             </div>
             <div className="card">
-              <div className="card-header"><div><h3>Revenue by vehicle class</h3><div className="card-subtitle">Wallet payments by tariff class</div></div></div>
+              <div className="card-header">
+                <div><h3>Revenue by vehicle class</h3><div className="card-subtitle">Vehicles charged in each class and what they paid</div></div>
+                <Legend items={[{ kind: 'wallet', label: 'Wallet' }, { kind: 'cash', label: 'Cash' }]} />
+              </div>
               <div className="card-body">
                 <BarList items={[...classRows].sort((a, b) => b.revenue - a.revenue).map(c => ({
-                  key: c.cls, label: c.label,
-                  segments: [{ kind: 'wallet', value: c.revenue }],
-                  valueSub: `${c.count} payment attempt${c.count !== 1 ? 's' : ''}`,
+                  key: c.cls, label: c.label, sub: `Tariff ${c.rate}`,
+                  segments: [{ kind: 'wallet', value: c.wallet }, { kind: 'cash', value: c.cash }],
+                  valueSub: `${count(c.vehicles)} vehicle${c.vehicles !== 1 ? 's' : ''} charged`,
                 }))} />
               </div>
             </div>
           </div>
+
+          <FrequentTravellers gateId={gateId} />
 
           <div className="card section-gap">
             <div className="card-header">
@@ -306,17 +443,33 @@ export default function AdminReports() {
                 )}
                 {tableView === 'class' && (
                   <table className="data-table">
-                    <thead><tr><th>Vehicle class</th><th className="num">Payment attempts</th><th className="num">Wallet revenue</th><th className="num">Share of wallet</th></tr></thead>
+                    <thead><tr>
+                      <th>Vehicle class</th><th className="num">Tariff</th><th className="num">Vehicles charged</th>
+                      <th className="num">Wallet</th><th className="num">Cash</th><th className="num">Revenue</th><th className="num">Share</th>
+                      <th className="num">Waived</th><th className="num">Declined</th>
+                    </tr></thead>
                     <tbody>
                       {classRows.map(c => (
                         <tr key={c.cls}>
                           <td className="strong">{c.label}</td>
-                          <td className="num">{c.count}</td>
-                          <td className="num">{formatMoney(c.revenue)}</td>
-                          <td className="num">{s.totalRevenue ? `${((c.revenue / s.totalRevenue) * 100).toFixed(1)}%` : '—'}</td>
+                          <td className="num">{c.rate}</td>
+                          <td className="num strong">{count(c.vehicles)}<span className="cell-sub">{count(c.walletCharged)} wallet · {count(c.cashCharged)} cash</span></td>
+                          <td className="num">{formatMoney(c.wallet)}</td>
+                          <td className="num">{formatMoney(c.cash)}</td>
+                          <td className="num strong">{formatMoney(c.revenue)}</td>
+                          <td className="num">{classTotals.revenue ? `${((c.revenue / classTotals.revenue) * 100).toFixed(1)}%` : '—'}</td>
+                          <td className="num">{count(c.waived)}</td>
+                          <td className="num">{count(c.declined)}</td>
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot><tr>
+                      <td>Total</td><td></td>
+                      <td className="num">{count(classTotals.vehicles)}</td>
+                      <td className="num">{formatMoney(classTotals.wallet)}</td><td className="num">{formatMoney(classTotals.cash)}</td>
+                      <td className="num">{formatMoney(classTotals.revenue)}</td><td className="num">100%</td>
+                      <td className="num">{count(classTotals.waived)}</td><td className="num">{count(classTotals.declined)}</td>
+                    </tr></tfoot>
                   </table>
                 )}
                 {tableView === 'attendant' && (

@@ -40,6 +40,50 @@ async function executeToll(conn, vehicle, gate, attribution = {}) {
     const account = accounts[0];
     const currentBalance = parseFloat(account.Balance);
 
+    // Frequent-traveller waiver: free passage at this plaza while it is active.
+    // The trip is still recorded (Amount 0, WaiverID set) for the audit trail.
+    const [waivers] = await conn.execute(
+      `SELECT WaiverID, ValidTo FROM Waivers
+       WHERE VehicleID = ? AND GateID = ? AND Status = 'Active' AND ValidFrom <= NOW() AND ValidTo > NOW()
+       ORDER BY ValidTo DESC LIMIT 1`,
+      [vehicle.VehicleID, gate.GateID]
+    );
+    if (waivers.length > 0) {
+      const waiver = waivers[0];
+      const [wResult] = await conn.execute(
+        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID, VehicleClass, WaiverID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [account.AccountID, vehicle.VehicleID, gate.GateID, 0, 'Completed', 'ZMW', currentBalance, attendantId, shiftId, vehicle.VehicleClass, waiver.WaiverID]
+      );
+      await conn.execute(
+        'INSERT INTO Notifications (UserID, Title, Message, Type) VALUES (?, ?, ?, ?)',
+        [vehicle.UserID, 'Toll Waived',
+         `No toll charged at ${gate.GateName} for vehicle ${vehicle.LicencePlate} (frequent-traveller waiver). Balance: K${currentBalance.toFixed(2)}.`,
+         'toll_deduction']
+      );
+      await conn.commit();
+      return {
+        ok: true,
+        code: 200,
+        body: {
+          message: 'Toll waived (frequent-traveller waiver).',
+          transaction: {
+            transactionId: wResult.insertId,
+            gate: gate.GateName,
+            vehicle: vehicle.LicencePlate,
+            amount: 0,
+            tariff: tariffAmount,
+            currency: 'ZMW',
+            newBalance: currentBalance,
+            status: 'Completed',
+            waived: true,
+            waiverId: waiver.WaiverID,
+            waiverValidTo: waiver.ValidTo,
+            barrierSignal: 'RAISE'
+          }
+        }
+      };
+    }
+
     if (currentBalance >= tariffAmount) {
       // Sufficient balance — deduct
       const newBalance = currentBalance - tariffAmount;
@@ -50,8 +94,8 @@ async function executeToll(conn, vehicle, gate, attribution = {}) {
       );
 
       const [txResult] = await conn.execute(
-        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Completed', 'ZMW', newBalance, attendantId, shiftId]
+        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID, VehicleClass) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Completed', 'ZMW', newBalance, attendantId, shiftId, vehicle.VehicleClass]
       );
 
       await conn.execute(
@@ -93,8 +137,8 @@ async function executeToll(conn, vehicle, gate, attribution = {}) {
     } else {
       // Insufficient balance — record failed transaction
       const [failResult] = await conn.execute(
-        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Failed', 'ZMW', currentBalance, attendantId, shiftId]
+        'INSERT INTO Transactions (AccountID, VehicleID, GateID, Amount, Status, Currency, BalanceAfter, AttendantID, ShiftID, VehicleClass) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [account.AccountID, vehicle.VehicleID, gate.GateID, tariffAmount, 'Failed', 'ZMW', currentBalance, attendantId, shiftId, vehicle.VehicleClass]
       );
 
       await conn.execute(

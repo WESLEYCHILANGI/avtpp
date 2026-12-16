@@ -6,6 +6,7 @@ const { authenticateAdmin } = require('../middleware/adminAuth');
 const { normalizeEmail } = require('../utils/normalize');
 const { processGateScan } = require('./toll');
 const { SHIFT_SUMMARY_SQL, formatShift, closeShift, closeStaleShifts, IDLE_HOURS } = require('../utils/shifts');
+const { HEAVY_CLASSES, WAIVER_RULE, previousPeriod, waiverStanding, buildGatePerformance } = require('../utils/reportMetrics');
 
 router.use(authenticateAdmin);
 
@@ -597,6 +598,105 @@ async function collectionsByAttendant({ dateFrom, dateTo, gateId }) {
     .sort((a, b) => b.total - a.total);
 }
 
+// ── Report helpers: gate performance, class revenue, hourly profile ──
+const VEHICLE_CLASSES = ['Class1_Motorcycle', 'Class2_LightVehicle', 'Class3_Minibus', 'Class4_HeavyBus', 'Class5_LightTruck', 'Class6_HeavyTruck'];
+// Class recorded on the transaction, or the vehicle's current class for rows
+// written before Transactions.VehicleClass existed.
+const TX_CLASS = 'COALESCE(t.VehicleClass, v.VehicleClass)';
+const HEAVY_IN = HEAVY_CLASSES.map(c => `'${c}'`).join(', ');
+
+function rangeWhere(dateCol, from, to, gateCol, gateId) {
+  let sql = ''; const p = [];
+  if (from) { sql += ` AND ${dateCol} >= ?`; p.push(from); }
+  if (to) { sql += ` AND ${dateCol} <= ?`; p.push(`${to} 23:59:59`); }
+  if (gateCol && gateId) { sql += ` AND ${gateCol} = ?`; p.push(parseInt(gateId)); }
+  return { sql, p };
+}
+
+// Wallet and cash aggregates per gate for one period. Never filtered by gate:
+// the ranking always covers the whole network so a single gate can be compared.
+async function gateAggregates(from, to) {
+  const w = rangeWhere('t.TransactionDateTime', from, to);
+  const wallet = await query(
+    `SELECT t.GateID,
+            SUM(t.Status = 'Completed') AS completed,
+            SUM(t.Status = 'Failed') AS failed,
+            SUM(t.Status = 'Completed' AND t.WaiverID IS NOT NULL) AS waived,
+            SUM(CASE WHEN t.Status = 'Completed' THEN t.Amount ELSE 0 END) AS revenue,
+            SUM(t.Status = 'Completed' AND ${TX_CLASS} IN (${HEAVY_IN})) AS heavy
+     FROM Transactions t JOIN Vehicles v ON v.VehicleID = t.VehicleID
+     WHERE 1=1${w.sql}
+     GROUP BY t.GateID`, w.p);
+  const c = rangeWhere('c.ResolvedAt', from, to);
+  const cash = await query(
+    `SELECT c.GateID, COUNT(*) AS cashCount, COALESCE(SUM(c.Amount), 0) AS cashRevenue,
+            SUM(c.VehicleClass IN (${HEAVY_IN})) AS heavy
+     FROM CashTolls c
+     WHERE c.Status = 'Confirmed'${c.sql}
+     GROUP BY c.GateID`, c.p);
+  return {
+    wallet: new Map(wallet.map(r => [r.GateID, r])),
+    cash: new Map(cash.map(r => [r.GateID, r])),
+  };
+}
+
+// Vehicles charged and revenue per class (wallet + cash), with the tariff for
+// each class. Waived and declined wallet passages are counted separately.
+async function classBreakdown({ dateFrom, dateTo, gateId }) {
+  const w = rangeWhere('t.TransactionDateTime', dateFrom, dateTo, 't.GateID', gateId);
+  const wallet = await query(
+    `SELECT ${TX_CLASS} AS VehicleClass,
+            SUM(t.Status = 'Completed' AND t.WaiverID IS NULL) AS charged,
+            SUM(t.Status = 'Completed' AND t.WaiverID IS NOT NULL) AS waived,
+            SUM(t.Status = 'Failed') AS declined,
+            SUM(CASE WHEN t.Status = 'Completed' THEN t.Amount ELSE 0 END) AS revenue
+     FROM Transactions t JOIN Vehicles v ON v.VehicleID = t.VehicleID
+     WHERE 1=1${w.sql}
+     GROUP BY ${TX_CLASS}`, w.p);
+  const c = rangeWhere('c.ResolvedAt', dateFrom, dateTo, 'c.GateID', gateId);
+  const cash = await query(
+    `SELECT c.VehicleClass, COUNT(*) AS cashCount, COALESCE(SUM(c.Amount), 0) AS cashRevenue
+     FROM CashTolls c
+     WHERE c.Status = 'Confirmed'${c.sql}
+     GROUP BY c.VehicleClass`, c.p);
+  const tariffs = await query(
+    `SELECT VehicleClass, MIN(Amount) AS minRate, MAX(Amount) AS maxRate
+     FROM TariffRates${gateId ? ' WHERE GateID = ?' : ''}
+     GROUP BY VehicleClass`, gateId ? [parseInt(gateId)] : []);
+  const byClass = (rows) => new Map(rows.map(r => [r.VehicleClass, r]));
+  const wm = byClass(wallet); const cm = byClass(cash); const tm = byClass(tariffs);
+  const n = (v) => Number(v) || 0;
+  return VEHICLE_CLASSES.map((cls) => {
+    const wr = wm.get(cls) || {}; const cr = cm.get(cls) || {}; const tr = tm.get(cls);
+    const walletCharged = n(wr.charged); const cashCharged = n(cr.cashCount);
+    const walletRevenue = parseFloat(wr.revenue) || 0; const cashRevenue = parseFloat(cr.cashRevenue) || 0;
+    return {
+      VehicleClass: cls,
+      vehiclesCharged: walletCharged + cashCharged,
+      walletCharged, cashCharged,
+      waived: n(wr.waived), declined: n(wr.declined),
+      walletRevenue, cashRevenue, revenue: walletRevenue + cashRevenue,
+      rateMin: tr ? parseFloat(tr.minRate) : null,
+      rateMax: tr ? parseFloat(tr.maxRate) : null,
+    };
+  });
+}
+
+// Vehicles passing per hour of day (wallet passages incl. waived, plus cash).
+async function hourlyProfile({ dateFrom, dateTo, gateId }) {
+  const w = rangeWhere('t.TransactionDateTime', dateFrom, dateTo, 't.GateID', gateId);
+  const wallet = await query(
+    `SELECT HOUR(t.TransactionDateTime) AS h, COUNT(*) AS n FROM Transactions t
+     WHERE t.Status = 'Completed'${w.sql} GROUP BY h`, w.p);
+  const c = rangeWhere('c.ResolvedAt', dateFrom, dateTo, 'c.GateID', gateId);
+  const cash = await query(
+    `SELECT HOUR(c.ResolvedAt) AS h, COUNT(*) AS n FROM CashTolls c
+     WHERE c.Status = 'Confirmed'${c.sql} GROUP BY h`, c.p);
+  const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, vehicles: 0 }));
+  for (const r of [...wallet, ...cash]) hours[Number(r.h)].vehicles += Number(r.n) || 0;
+  return hours;
+}
+
 // ── REPORTS (UC09) ──
 router.get('/reports', async (req, res) => {
   try {
@@ -607,7 +707,8 @@ router.get('/reports', async (req, res) => {
              COUNT(*) as transactionCount,
              SUM(CASE WHEN t.Status = 'Completed' THEN t.Amount ELSE 0 END) as revenue,
              SUM(CASE WHEN t.Status = 'Completed' THEN 1 ELSE 0 END) as successCount,
-             SUM(CASE WHEN t.Status = 'Failed' THEN 1 ELSE 0 END) as failedCount
+             SUM(CASE WHEN t.Status = 'Failed' THEN 1 ELSE 0 END) as failedCount,
+             SUM(CASE WHEN t.Status = 'Completed' AND t.WaiverID IS NOT NULL THEN 1 ELSE 0 END) as waivedCount
       FROM Transactions t
       JOIN TollGates g ON t.GateID = g.GateID
       WHERE 1=1
@@ -621,21 +722,7 @@ router.get('/reports', async (req, res) => {
     revenueByGateSql += ' GROUP BY g.GateID, g.GateName, g.Province ORDER BY revenue DESC';
 
     const revenueByGate = await query(revenueByGateSql, params);
-
-    let revenueByClassSql = `
-      SELECT v.VehicleClass, COUNT(*) as count,
-             SUM(CASE WHEN t.Status = 'Completed' THEN t.Amount ELSE 0 END) as revenue
-      FROM Transactions t
-      JOIN Vehicles v ON t.VehicleID = v.VehicleID
-      WHERE 1=1
-    `;
-    const params2 = [];
-    if (dateFrom) { revenueByClassSql += ' AND t.TransactionDateTime >= ?'; params2.push(dateFrom); }
-    if (dateTo) { revenueByClassSql += ' AND t.TransactionDateTime <= ?'; params2.push(dateTo + ' 23:59:59'); }
-
-    revenueByClassSql += ' GROUP BY v.VehicleClass ORDER BY revenue DESC';
-
-    const revenueByClass = await query(revenueByClassSql, params2);
+    const revenueByClass = await classBreakdown({ dateFrom, dateTo, gateId });
 
     const totalRevenue = revenueByGate.reduce((sum, g) => sum + parseFloat(g.revenue), 0);
     const totalTransactions = revenueByGate.reduce((sum, g) => sum + g.transactionCount, 0);
@@ -658,14 +745,30 @@ router.get('/reports', async (req, res) => {
 
     const daily = await dailySeries({ dateFrom, dateTo, gateId });
     const byAttendant = await collectionsByAttendant({ dateFrom, dateTo, gateId });
+    const hourly = await hourlyProfile({ dateFrom, dateTo, gateId });
     const completedCount = revenueByGate.reduce((s, g) => s + Number(g.successCount), 0);
     const failedCount = revenueByGate.reduce((s, g) => s + Number(g.failedCount), 0);
+    const waivedCount = revenueByGate.reduce((s, g) => s + Number(g.waivedCount), 0);
+
+    // Gate performance covers every gate (idle ones included) so the selected
+    // gate can be ranked against the network. Trend compares with the period
+    // of equal length just before this one.
+    const gates = await query('SELECT GateID, GateName, Province, Route, IsActive FROM TollGates');
+    const current = await gateAggregates(dateFrom, dateTo);
+    const prevRange = dateFrom ? previousPeriod(dateFrom, dateTo || daily.to) : null;
+    const prev = prevRange ? await gateAggregates(prevRange.from, prevRange.to) : { wallet: new Map(), cash: new Map() };
+    const performance = buildGatePerformance({
+      gates, wallet: current.wallet, cash: current.cash,
+      prevWallet: prev.wallet, prevCash: prev.cash, hasPrevious: !!prevRange,
+    });
+    performance.previousPeriod = prevRange;
 
     res.json({
       summary: {
         totalRevenue, totalTransactions, cashRevenue, cashTransactions,
         combinedRevenue: totalRevenue + cashRevenue,
-        completedCount, failedCount,
+        completedCount, failedCount, waivedCount,
+        chargedCount: completedCount - waivedCount,
         successRate: completedCount + failedCount > 0 ? completedCount / (completedCount + failedCount) : null,
         currency: 'ZMW',
       },
@@ -673,11 +776,184 @@ router.get('/reports', async (req, res) => {
       revenueByClass,
       cashByGate,
       daily,
+      hourly,
       byAttendant,
+      performance,
     });
   } catch (err) {
     console.error('Reports error:', err);
     res.status(500).json({ error: 'Failed to generate report.' });
+  }
+});
+
+// ── FREQUENT TRAVELLERS & WAIVERS ──
+// Paid trips per vehicle per gate in the rolling window (wallet trips that were
+// not waived, plus confirmed cash tolls for registered vehicles).
+const TRIPS_SQL = `
+  SELECT VehicleID, GateID, TransactionDateTime AS at FROM Transactions
+   WHERE Status = 'Completed' AND WaiverID IS NULL
+     AND TransactionDateTime >= NOW() - INTERVAL ${WAIVER_RULE.windowDays} DAY
+  UNION ALL
+  SELECT VehicleID, GateID, ResolvedAt AS at FROM CashTolls
+   WHERE Status = 'Confirmed' AND VehicleID IS NOT NULL
+     AND ResolvedAt >= NOW() - INTERVAL ${WAIVER_RULE.windowDays} DAY`;
+
+const positiveInt = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
+
+// GET /api/admin/frequent-travellers?gateId=
+// Vehicles at or approaching the waiver threshold at a plaza.
+router.get('/frequent-travellers', async (req, res) => {
+  try {
+    const gateId = req.query.gateId ? positiveInt(req.query.gateId) : null;
+    if (req.query.gateId && !gateId) return res.status(400).json({ error: 'Invalid gate.' });
+    const rows = await query(
+      `SELECT f.VehicleID, f.GateID, f.trips, f.lastTrip, v.LicencePlate, v.VehicleClass, v.UserID,
+              u.FirstName, u.LastName, g.GateName
+       FROM (SELECT x.VehicleID, x.GateID, COUNT(*) AS trips, MAX(x.at) AS lastTrip
+             FROM (${TRIPS_SQL}) x
+             ${gateId ? 'WHERE x.GateID = ?' : ''}
+             GROUP BY x.VehicleID, x.GateID
+             HAVING COUNT(*) >= ?) f
+       JOIN Vehicles v ON v.VehicleID = f.VehicleID
+       JOIN Users u ON u.UserID = v.UserID
+       JOIN TollGates g ON g.GateID = f.GateID
+       ORDER BY f.trips DESC, f.lastTrip DESC
+       LIMIT 200`,
+      [...(gateId ? [gateId] : []), WAIVER_RULE.approachingFrom]
+    );
+    const active = await query(
+      "SELECT WaiverID, VehicleID, GateID, ValidTo FROM Waivers WHERE Status = 'Active' AND ValidTo > NOW()"
+    );
+    const activeByKey = new Map(active.map(w => [`${w.VehicleID}:${w.GateID}`, w]));
+    const travellers = rows.map(r => {
+      const w = activeByKey.get(`${r.VehicleID}:${r.GateID}`);
+      return {
+        vehicleId: r.VehicleID, gateId: r.GateID, gate: r.GateName,
+        plate: r.LicencePlate, vehicleClass: r.VehicleClass,
+        owner: `${r.FirstName} ${r.LastName}`, userId: r.UserID,
+        trips: Number(r.trips), lastTrip: r.lastTrip,
+        standing: waiverStanding(Number(r.trips)),
+        activeWaiver: w ? { waiverId: w.WaiverID, validTo: w.ValidTo } : null,
+      };
+    });
+    res.json({ rule: WAIVER_RULE, travellers });
+  } catch (err) {
+    console.error('Frequent travellers error:', err);
+    res.status(500).json({ error: 'Failed to load frequent travellers.' });
+  }
+});
+
+// GET /api/admin/waivers?status=active|all
+router.get('/waivers', async (req, res) => {
+  try {
+    const all = req.query.status === 'all';
+    const waivers = await query(
+      `SELECT w.WaiverID, w.VehicleID, w.GateID, w.TripsAtAward, w.ValidFrom, w.ValidTo, w.Status,
+              w.AwardedAt, w.RevokedAt, w.Note, v.LicencePlate, v.VehicleClass, g.GateName,
+              u.FirstName, u.LastName, a.Name AS AwardedByName,
+              (SELECT COUNT(*) FROM Transactions t WHERE t.WaiverID = w.WaiverID) AS waivedTrips,
+              (w.Status = 'Active' AND w.ValidTo > NOW()) AS isCurrent
+       FROM Waivers w
+       JOIN Vehicles v ON v.VehicleID = w.VehicleID
+       JOIN TollGates g ON g.GateID = w.GateID
+       JOIN Users u ON u.UserID = w.UserID
+       LEFT JOIN Admins a ON a.AdminID = w.AwardedBy
+       ${all ? '' : "WHERE w.Status = 'Active' AND w.ValidTo > NOW()"}
+       ORDER BY w.AwardedAt DESC
+       LIMIT 500`
+    );
+    res.json({
+      waivers: waivers.map(w => ({
+        waiverId: w.WaiverID, vehicleId: w.VehicleID, gateId: w.GateID, gate: w.GateName,
+        plate: w.LicencePlate, vehicleClass: w.VehicleClass, owner: `${w.FirstName} ${w.LastName}`,
+        tripsAtAward: w.TripsAtAward, waivedTrips: Number(w.waivedTrips),
+        validFrom: w.ValidFrom, validTo: w.ValidTo, awardedAt: w.AwardedAt, awardedBy: w.AwardedByName,
+        revokedAt: w.RevokedAt, note: w.Note,
+        status: w.Status === 'Revoked' ? 'Revoked' : (Number(w.isCurrent) ? 'Active' : 'Expired'),
+      })),
+    });
+  } catch (err) {
+    console.error('Waivers list error:', err);
+    res.status(500).json({ error: 'Failed to load waivers.' });
+  }
+});
+
+// POST /api/admin/waivers { vehicleId, gateId, note? }
+// Awards a waiver. The trip count is re-checked here, so a stale screen cannot
+// award one to a vehicle that has dropped below the threshold.
+router.post('/waivers', async (req, res) => {
+  try {
+    const vehicleId = positiveInt(req.body.vehicleId);
+    const gateId = positiveInt(req.body.gateId);
+    if (!vehicleId || !gateId) return res.status(400).json({ error: 'Vehicle and gate are required.' });
+    const note = req.body.note ? String(req.body.note).slice(0, 255) : null;
+
+    const [vehicle] = await query(
+      'SELECT v.VehicleID, v.UserID, v.LicencePlate, g.GateName FROM Vehicles v JOIN TollGates g ON g.GateID = ? WHERE v.VehicleID = ? AND v.IsActive = 1',
+      [gateId, vehicleId]
+    );
+    if (!vehicle) return res.status(404).json({ error: 'Vehicle or gate not found.' });
+
+    const [existing] = await query(
+      "SELECT WaiverID, ValidTo FROM Waivers WHERE VehicleID = ? AND GateID = ? AND Status = 'Active' AND ValidTo > NOW()",
+      [vehicleId, gateId]
+    );
+    if (existing) return res.status(409).json({ error: 'This vehicle already has an active waiver at this gate.', waiverId: existing.WaiverID });
+
+    const [{ trips }] = await query(
+      `SELECT COUNT(*) AS trips FROM (${TRIPS_SQL}) x WHERE x.VehicleID = ? AND x.GateID = ?`,
+      [vehicleId, gateId]
+    );
+    if (Number(trips) < WAIVER_RULE.tripThreshold) {
+      return res.status(422).json({
+        error: `Not eligible: ${trips} of ${WAIVER_RULE.tripThreshold} trips in the last ${WAIVER_RULE.windowDays} days.`,
+        trips: Number(trips),
+      });
+    }
+
+    const result = await query(
+      `INSERT INTO Waivers (VehicleID, GateID, UserID, TripsAtAward, ValidFrom, ValidTo, AwardedBy, Note)
+       VALUES (?, ?, ?, ?, NOW(), NOW() + INTERVAL ${WAIVER_RULE.durationDays} DAY, ?, ?)`,
+      [vehicleId, gateId, vehicle.UserID, Number(trips), req.admin.adminId, note]
+    );
+    await query(
+      'INSERT INTO Notifications (UserID, Title, Message, Type) VALUES (?, ?, ?, ?)',
+      [vehicle.UserID, 'Frequent-Traveller Waiver Awarded',
+       `Vehicle ${vehicle.LicencePlate} passes ${vehicle.GateName} toll-free for the next ${WAIVER_RULE.durationDays} days, after ${trips} trips in ${WAIVER_RULE.windowDays} days.`,
+       'account']
+    );
+    res.status(201).json({ message: 'Waiver awarded.', waiverId: result.insertId, trips: Number(trips) });
+  } catch (err) {
+    console.error('Award waiver error:', err);
+    res.status(500).json({ error: 'Failed to award waiver.' });
+  }
+});
+
+// PUT /api/admin/waivers/:id/revoke { note? }
+router.put('/waivers/:id/revoke', async (req, res) => {
+  try {
+    const waiverId = positiveInt(req.params.id);
+    if (!waiverId) return res.status(400).json({ error: 'Invalid waiver.' });
+    const note = req.body && req.body.note ? String(req.body.note).slice(0, 255) : null;
+    const result = await query(
+      "UPDATE Waivers SET Status = 'Revoked', RevokedBy = ?, RevokedAt = NOW(), Note = COALESCE(?, Note) WHERE WaiverID = ? AND Status = 'Active'",
+      [req.admin.adminId, note, waiverId]
+    );
+    if (!result.affectedRows) return res.status(404).json({ error: 'No active waiver with that ID.' });
+    const [w] = await query(
+      'SELECT w.UserID, v.LicencePlate, g.GateName FROM Waivers w JOIN Vehicles v ON v.VehicleID = w.VehicleID JOIN TollGates g ON g.GateID = w.GateID WHERE w.WaiverID = ?',
+      [waiverId]
+    );
+    if (w) {
+      await query(
+        'INSERT INTO Notifications (UserID, Title, Message, Type) VALUES (?, ?, ?, ?)',
+        [w.UserID, 'Waiver Ended', `The toll waiver for ${w.LicencePlate} at ${w.GateName} has been ended. Normal tolls apply.`, 'account']
+      );
+    }
+    res.json({ message: 'Waiver revoked.' });
+  } catch (err) {
+    console.error('Revoke waiver error:', err);
+    res.status(500).json({ error: 'Failed to revoke waiver.' });
   }
 });
 

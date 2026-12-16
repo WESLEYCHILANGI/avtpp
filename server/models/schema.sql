@@ -196,3 +196,29 @@ CREATE TABLE IF NOT EXISTS CashTolls (
     INDEX idx_cash_shift (ShiftID, Status),
     INDEX idx_cash_gate_day (GateID, ResolvedAt)
 ) ENGINE=InnoDB;
+
+-- ── FREQUENT-TRAVELLER WAIVERS ──
+-- Awarded by an administrator to a vehicle that reached the trip threshold at
+-- one plaza (see utils/reportMetrics.js WAIVER_RULE). While Active and within
+-- ValidFrom..ValidTo, tolls for that vehicle at that plaza are recorded at K0
+-- with Transactions.WaiverID set, so the trip stays in the audit trail.
+CREATE TABLE IF NOT EXISTS Waivers (
+    WaiverID INT AUTO_INCREMENT PRIMARY KEY,
+    VehicleID INT NOT NULL,
+    GateID INT NOT NULL,
+    UserID INT NOT NULL,
+    TripsAtAward INT NOT NULL,
+    ValidFrom DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ValidTo DATETIME NOT NULL,
+    Status ENUM('Active', 'Revoked') NOT NULL DEFAULT 'Active',
+    AwardedBy INT NOT NULL,
+    AwardedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+    RevokedBy INT DEFAULT NULL,
+    RevokedAt DATETIME DEFAULT NULL,
+    Note VARCHAR(255) DEFAULT NULL,
+    FOREIGN KEY (VehicleID) REFERENCES Vehicles(VehicleID),
+    FOREIGN KEY (GateID) REFERENCES TollGates(GateID),
+    FOREIGN KEY (UserID) REFERENCES Users(UserID) ON DELETE CASCADE,
+    FOREIGN KEY (AwardedBy) REFERENCES Admins(AdminID),
+    INDEX idx_waiver_lookup (VehicleID, GateID, Status, ValidTo)
+) ENGINE=InnoDB;

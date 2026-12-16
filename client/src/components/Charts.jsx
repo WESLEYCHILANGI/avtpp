@@ -142,7 +142,7 @@ export function DailyRevenueChart({ days, height = 240 }) {
  * Ranked horizontal bars. items: [{ key, label, sub?, segments: [{ kind: 'wallet'|'cash', value }], valueSub? }]
  * A single-kind list needs no legend (the card title names it).
  */
-export function BarList({ items, emptyText = 'No data for this period', limit }) {
+export function BarList({ items, emptyText = 'No data for this period', limit, format = formatMoney }) {
   const shown = limit ? items.slice(0, limit) : items;
   const totalOf = (it) => it.segments.reduce((t, s) => t + s.value, 0);
   const max = Math.max(0, ...shown.map(totalOf));
@@ -152,7 +152,7 @@ export function BarList({ items, emptyText = 'No data for this period', limit })
       {shown.map(it => {
         const total = totalOf(it);
         return (
-          <div className="barlist-row" key={it.key} title={`${it.label}: ${formatMoney(total)}`}>
+          <div className="barlist-row" key={it.key} title={`${it.label}: ${format(total)}`}>
             <div className="barlist-label">
               <span className="name">{it.label}</span>
               {it.sub && <span className="sub">{it.sub}</span>}
@@ -163,7 +163,7 @@ export function BarList({ items, emptyText = 'No data for this period', limit })
               ))}
             </div>
             <div className="barlist-value">
-              {formatMoney(total)}
+              {format(total)}
               {it.valueSub && <span className="sub">{it.valueSub}</span>}
             </div>
           </div>
@@ -195,6 +195,35 @@ export function ProportionBar({ parts, format = (v) => v, ariaLabel }) {
             </span>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+const pad2 = (h) => String(h).padStart(2, '0');
+
+/**
+ * Vehicles per hour of day (00–23). The busiest hour is drawn in full ink.
+ * hours: [{ hour, vehicles }]
+ */
+export function HourlyBars({ hours }) {
+  const max = Math.max(0, ...hours.map(h => h.vehicles));
+  if (!max) return <p className="muted text-sm" style={{ margin: 0 }}>No traffic in this period</p>;
+  const peak = hours.reduce((a, b) => (b.vehicles > a.vehicles ? b : a));
+  return (
+    <div>
+      <div className="hourbars" role="img" aria-label={`Vehicles by hour of day. Busiest hour ${pad2(peak.hour)}:00 with ${peak.vehicles} vehicles.`}>
+        {hours.map(h => (
+          <span
+            key={h.hour}
+            className={`col${h.hour === peak.hour ? ' peak' : ''}`}
+            style={{ height: `${(h.vehicles / max) * 100}%` }}
+            title={`${pad2(h.hour)}:00–${pad2(h.hour)}:59 · ${h.vehicles} vehicles`}
+          />
+        ))}
+      </div>
+      <div className="hourbars-axis" aria-hidden="true">
+        {hours.map(h => <span key={h.hour}>{h.hour % 3 === 0 ? pad2(h.hour) : ''}</span>)}
       </div>
     </div>
   );

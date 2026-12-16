@@ -169,3 +169,40 @@ test('admin gate simulator validates its input', async () => {
     .send({ gateId: 1 });
   assert.equal(res.status, 400);
 });
+
+test('waiver endpoints reject a request with no token', async () => {
+  const res = await request(app).post('/api/admin/waivers').send({ vehicleId: 1, gateId: 1 });
+  assert.equal(res.status, 401);
+  const list = await request(app).get('/api/admin/frequent-travellers');
+  assert.equal(list.status, 401);
+});
+
+test('waiver endpoints reject a road-user token', async () => {
+  const res = await request(app).post('/api/admin/waivers')
+    .set('Authorization', `Bearer ${userToken}`)
+    .send({ vehicleId: 1, gateId: 1 });
+  assert.equal(res.status, 403);
+});
+
+test('awarding a waiver requires a vehicle and a gate', async () => {
+  const res = await request(app).post('/api/admin/waivers')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ vehicleId: 1 });
+  assert.equal(res.status, 400);
+  const bad = await request(app).post('/api/admin/waivers')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ vehicleId: 'abc', gateId: 1 });
+  assert.equal(bad.status, 400);
+});
+
+test('revoking a waiver validates the ID', async () => {
+  const res = await request(app).put('/api/admin/waivers/abc/revoke')
+    .set('Authorization', `Bearer ${adminToken}`).send({});
+  assert.equal(res.status, 400);
+});
+
+test('frequent travellers validates the gate filter', async () => {
+  const res = await request(app).get('/api/admin/frequent-travellers?gateId=xyz')
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(res.status, 400);
+});
