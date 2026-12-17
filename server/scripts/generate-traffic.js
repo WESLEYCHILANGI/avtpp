@@ -97,7 +97,21 @@ async function main() {
     .map(t => [`${t.GateID}|${t.VehicleClass}`, parseFloat(t.Amount)]));
   const [admin] = await query('SELECT AdminID FROM Admins ORDER BY AdminID LIMIT 1');
   if (!admin) throw new Error('No administrator account to award waivers.');
-  const maxId = async (table, col) => Number((await query(`SELECT COALESCE(MAX(${col}), 0) AS m FROM ${table}`))[0].m);
+  // On TiDB each server caches a block of upcoming AUTO_INCREMENT values, so
+  // explicit IDs just above the current maximum could later be handed out
+  // again by another server (a duplicate-key error on the next real insert).
+  // There, generated IDs start a margin above the table's global allocator.
+  const [{ v: version }] = await queryRaw('SELECT VERSION() AS v');
+  const tidb = /tidb/i.test(version);
+  const TIDB_MARGIN = 1000000;
+  const maxId = async (table, col) => {
+    let m = Number((await query(`SELECT COALESCE(MAX(${col}), 0) AS m FROM ${table}`))[0].m);
+    if (tidb) {
+      for (const r of await queryRaw(`SHOW TABLE ${table} NEXT_ROW_ID`)) m = Math.max(m, Number(r.NEXT_GLOBAL_ROW_ID) || 0);
+      m += TIDB_MARGIN;
+    }
+    return m;
+  };
   const ids = {
     att: await maxId('Attendants', 'AttendantID'), user: await maxId('Users', 'UserID'),
     acct: await maxId('Accounts', 'AccountID'), veh: await maxId('Vehicles', 'VehicleID'),
@@ -117,7 +131,7 @@ async function main() {
   const gatePairs = gates.map(g => [g, g.mult]);
   const timeInHour = (dayStart, hour) => new Date(dayStart.getTime() + hour * HOUR + R.int(0, 59) * MIN + R.int(0, 59) * 1000);
 
-  console.log(`Generating ${DAYS} days ending ${fmt(now)} for ${gates.length} gates…`);
+  console.log(`Generating ${DAYS} days ending ${fmt(now)} for ${gates.length} gates…${tidb ? ` (TiDB: IDs from ${ids.user + 1} for users, ${ids.tx + 1} for transactions)` : ''}`);
   const hash = await bcrypt.hash(LOADTEST_PASSWORD, 10);
 
   // ── Attendants: top each gate up to ATTENDANTS_PER_GATE ──
