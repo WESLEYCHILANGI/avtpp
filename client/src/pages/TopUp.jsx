@@ -107,7 +107,7 @@ export default function TopUp() {
       </div>
 
       <div className="alert alert-info" style={{ marginBottom: 0 }}>
-        Simulation mode — no real charges will be made
+        Simulation mode: no real charges will be made
       </div>
 
       {error && <div className="alert alert-danger" role="alert" style={{ marginBottom: 0 }}>{error}</div>}

@@ -4,12 +4,12 @@ import ActionMenu from '../components/ActionMenu';
 import './motorist.css';
 
 const CLASSES = [
-  { value: 'Class1_Motorcycle', label: 'Class 1 — Motorcycle (K20)' },
-  { value: 'Class2_LightVehicle', label: 'Class 2 — Light Vehicle / Car (K40)' },
-  { value: 'Class3_Minibus', label: 'Class 3 — Minibus (K50)' },
-  { value: 'Class4_HeavyBus', label: 'Class 4 — Heavy Bus (K200)' },
-  { value: 'Class5_LightTruck', label: 'Class 5 — Light Truck (K300)' },
-  { value: 'Class6_HeavyTruck', label: 'Class 6 — Heavy Truck (K3,000)' },
+  { value: 'Class1_Motorcycle', label: 'Class 1 · Motorcycle (K20)' },
+  { value: 'Class2_LightVehicle', label: 'Class 2 · Light Vehicle / Car (K40)' },
+  { value: 'Class3_Minibus', label: 'Class 3 · Minibus (K50)' },
+  { value: 'Class4_HeavyBus', label: 'Class 4 · Heavy Bus (K200)' },
+  { value: 'Class5_LightTruck', label: 'Class 5 · Light Truck (K300)' },
+  { value: 'Class6_HeavyTruck', label: 'Class 6 · Heavy Truck (K3,000)' },
 ];
 
 export default function Vehicles() {

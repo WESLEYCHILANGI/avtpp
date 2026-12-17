@@ -143,7 +143,7 @@ async function executeToll(conn, vehicle, gate, attribution = {}) {
 
       await conn.execute(
         'INSERT INTO Notifications (UserID, Title, Message, Type) VALUES (?, ?, ?, ?)',
-        [vehicle.UserID, 'Toll Payment Failed — Insufficient Balance',
+        [vehicle.UserID, 'Toll Payment Failed: Insufficient Balance',
          `Could not process K${tariffAmount.toFixed(2)} toll at ${gate.GateName}. Current balance: K${currentBalance.toFixed(2)}. Please top up.`,
          'low_balance']
       );

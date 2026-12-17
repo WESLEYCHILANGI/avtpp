@@ -76,7 +76,7 @@ async function seed() {
     const adminHash = await bcrypt.hash('Admin@2026', 12);
     await query(
       'INSERT INTO Admins (Name, Email, PasswordHash, Role) VALUES (?, ?, ?, ?)',
-      ['NRFA Administrator', adminEmail, adminHash, 'SuperAdmin']
+      ['Administrator', adminEmail, adminHash, 'SuperAdmin']
     );
     console.log('\n  ✅ Admin account: admin@nrfa.gov.zm / Admin@2026');
   } else {
@@ -91,7 +91,7 @@ async function seed() {
     const attendantHash = await bcrypt.hash('Attendant@2026', 12);
     await query(
       'INSERT INTO Attendants (EmployeeNumber, FirstName, LastName, Email, PasswordHash, PhoneNumber, AssignedGateID) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ['NRFA-ATT-001', 'Mutale', 'Banda', attendantEmail, attendantHash, '+260966000001', gate[0]?.GateID || null]
+      ['ATT-001', 'Mutale', 'Banda', attendantEmail, attendantHash, '+260966000001', gate[0]?.GateID || null]
     );
     console.log('  ✅ Toll attendant: attendant@nrfa.gov.zm / Attendant@2026 (Shimabala Toll Plaza)');
   } else {

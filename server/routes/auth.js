@@ -106,7 +106,7 @@ router.post('/login', async (req, res) => {
 
     // Check if account is active
     if (!user.IsActive) {
-      return res.status(403).json({ error: 'Account has been deactivated. Contact NRFA support.' });
+      return res.status(403).json({ error: 'Account has been deactivated. Contact support.' });
     }
 
     // Verify password

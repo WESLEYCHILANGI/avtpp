@@ -227,7 +227,7 @@ export default function AdminAttendants() {
                 <div className="form-row">
                   <div className="form-group">
                     <label>Employee Number</label>
-                    <input className="form-input" placeholder="e.g. NRFA-ATT-002" value={form.employeeNumber} onChange={update('employeeNumber')} required disabled={Boolean(editing)} />
+                    <input className="form-input" placeholder="e.g. ATT-002" value={form.employeeNumber} onChange={update('employeeNumber')} required disabled={Boolean(editing)} />
                   </div>
                   <div className="form-group">
                     <label>Phone</label>
@@ -241,7 +241,7 @@ export default function AdminAttendants() {
                 <div className="form-group">
                   <label>Assigned Toll Gate</label>
                   <select className="form-select" value={form.gateId} onChange={update('gateId')} required>
-                    <option value="">— Choose a gate —</option>
+                    <option value="">Choose a gate</option>
                     {gates.map(g => <option key={g.GateID} value={g.GateID}>{g.GateName}{g.IsActive ? '' : ' (inactive)'}</option>)}
                   </select>
                 </div>

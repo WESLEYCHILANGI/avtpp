@@ -1,6 +1,6 @@
 import './auth.css';
 
-const DEFAULT_FOOT = ['National Road Fund Agency · Zambia'];
+const DEFAULT_FOOT = ['Automated Vehicle Toll Payment Platform · Zambia'];
 
 /**
  * Split-screen frame for every sign-in / sign-up screen:

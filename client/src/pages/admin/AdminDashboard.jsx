@@ -152,7 +152,7 @@ export default function AdminDashboard() {
       <div className="page-head">
         <div>
           <div className="eyebrow">{clock.dateLine} · All plazas</div>
-          <h2>{clock.greeting} — here is today so far</h2>
+          <h2>{clock.greeting}. Here is today so far.</h2>
         </div>
         <div className="page-head-actions">
           <Tabs items={RANGES.map(r => ({ key: r.key, label: r.label }))} value={range} onChange={changeRange}

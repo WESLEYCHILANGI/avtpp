@@ -191,7 +191,7 @@ export default function PaymentHistory() {
       </div>
 
       {/* Filters */}
-      <form onSubmit={handleFilter} className="toolbar" style={{ marginBottom: 0 }}>
+      <form onSubmit={handleFilter} className="toolbar" style={{ marginBottom: 0 }} data-tour="history">
         <div className="form-group">
           <label htmlFor="ph-from">From Date</label>
           <input id="ph-from" type="date" className="form-input" value={filters.dateFrom} onChange={updateFilter('dateFrom')} />

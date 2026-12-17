@@ -10,7 +10,7 @@ const ROLE_CONFIG = {
     after: '/admin',
     fallbackError: 'Invalid admin credentials.',
     headline: 'Administration console',
-    sub: 'Network operations, revenue and staff management for the National Road Fund Agency.',
+    sub: 'Network operations, revenue and staff management across the toll network.',
     lead: 'Use your administrator account to continue.',
   },
   attendant: {

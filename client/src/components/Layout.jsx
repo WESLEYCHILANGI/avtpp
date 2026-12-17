@@ -87,22 +87,25 @@ export default function Layout({ children, isAdmin = false, isAttendant = false 
   const notifRef = useRef(null);
   const [showTour, setShowTour] = useState(false);
 
-  // Auto-show the welcome tour for newly registered users; allow manual replay.
+  // The guided walkthrough opens the first time each road user signs in on
+  // this device (and right after registering); it can be replayed from Account.
+  const tourSeenKey = user?.userId ? `avtpp_tour_seen_${user.userId}` : null;
   useEffect(() => {
-    if (!isRoadUser) return;
-    if (localStorage.getItem('avtpp_tour_pending') === '1') {
+    if (!isRoadUser) return undefined;
+    const pending = localStorage.getItem('avtpp_tour_pending') === '1';
+    if (pending || (tourSeenKey && !localStorage.getItem(tourSeenKey))) {
       localStorage.removeItem('avtpp_tour_pending');
       setShowTour(true);
     }
     const onStart = () => setShowTour(true);
     window.addEventListener('avtpp:start-tour', onStart);
     return () => window.removeEventListener('avtpp:start-tour', onStart);
-  }, [isRoadUser]);
+  }, [isRoadUser, tourSeenKey]);
 
-  const closeTour = () => {
+  const closeTour = useCallback(() => {
     setShowTour(false);
-    localStorage.setItem('avtpp_tour_seen', '1');
-  };
+    if (tourSeenKey) localStorage.setItem(tourSeenKey, '1');
+  }, [tourSeenKey]);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -252,7 +255,7 @@ export default function Layout({ children, isAdmin = false, isAttendant = false 
       <aside className={`shell-side ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark"><LaneMark /></div>
-          <span className="brand-name">AVTPP{isAdmin && <span className="brand-sub"> · NRFA</span>}</span>
+          <span className="brand-name">AVTPP{isAdmin && <span className="brand-sub"> · Administrator</span>}</span>
         </div>
         <nav className="side-nav" aria-label="Primary">
           {nav.map(n => (
@@ -264,7 +267,7 @@ export default function Layout({ children, isAdmin = false, isAttendant = false 
         <div className="side-user">
           <div className="side-user-row">
             <span className="avatar">{avatarPic ? <img src={avatarPic} alt="" /> : initials}</span>
-            <span className="side-user-text"><strong>{displayName}</strong><span>{roleLabel}</span></span>
+            <span className="side-user-text"><strong>{displayName}</strong>{roleLabel !== displayName && <span>{roleLabel}</span>}</span>
           </div>
           <button type="button" className="side-signout" onClick={handleLogout} id="logout-btn">Sign out</button>
         </div>

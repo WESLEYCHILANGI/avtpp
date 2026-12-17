@@ -283,9 +283,10 @@ export default function Settings() {
         <button
           type="button"
           className="btn btn-outline"
+          data-tour="replay-tour"
           onClick={() => window.dispatchEvent(new Event('avtpp:start-tour'))}
         >
-          Replay platform tour
+          Replay the walkthrough
         </button>
       </Section>
     </div>

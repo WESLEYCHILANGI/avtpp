@@ -29,7 +29,7 @@ export default function Login() {
   return (
     <AuthShell
       headline="Pay tolls without stopping."
-      sub="Keep a prepaid toll wallet topped up with mobile money and every gate you pass is paid automatically — no cash, no queue."
+      sub="Keep a prepaid toll wallet topped up with mobile money and every gate you pass is paid automatically, with no cash and no queue."
     >
       <form className="auth-form" onSubmit={handleSubmit}>
         <div>

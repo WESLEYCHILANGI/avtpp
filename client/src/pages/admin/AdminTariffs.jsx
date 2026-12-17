@@ -3,12 +3,12 @@ import api from '../../services/api';
 import ActionMenu from '../../components/ActionMenu';
 
 const CLASS_LABELS = {
-  Class1_Motorcycle: { label: 'Class 1 — Motorcycle' },
-  Class2_LightVehicle: { label: 'Class 2 — Light Vehicle' },
-  Class3_Minibus: { label: 'Class 3 — Minibus' },
-  Class4_HeavyBus: { label: 'Class 4 — Heavy Bus' },
-  Class5_LightTruck: { label: 'Class 5 — Light Truck' },
-  Class6_HeavyTruck: { label: 'Class 6 — Heavy Truck' },
+  Class1_Motorcycle: { label: 'Class 1 · Motorcycle' },
+  Class2_LightVehicle: { label: 'Class 2 · Light Vehicle' },
+  Class3_Minibus: { label: 'Class 3 · Minibus' },
+  Class4_HeavyBus: { label: 'Class 4 · Heavy Bus' },
+  Class5_LightTruck: { label: 'Class 5 · Light Truck' },
+  Class6_HeavyTruck: { label: 'Class 6 · Heavy Truck' },
 };
 
 export default function AdminTariffs() {

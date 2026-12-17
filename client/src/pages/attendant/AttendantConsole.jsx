@@ -234,8 +234,8 @@ export default function AttendantConsole() {
 
     let tone; let message;
     if (e.kind === 'online') {
-      if (r.Status === 'Completed') { tone = 'ok'; message = `Wallet charged ${formatMoney(r.Amount)} — barrier raised`; }
-      else { tone = 'bad'; message = `Wallet declined — collect ${formatMoney(r.Amount)} in cash`; }
+      if (r.Status === 'Completed') { tone = 'ok'; message = `Wallet charged ${formatMoney(r.Amount)}. Barrier raised.`; }
+      else { tone = 'bad'; message = `Wallet declined. Collect ${formatMoney(r.Amount)} in cash.`; }
     } else if (r.Status === 'Confirmed') { tone = 'ok'; message = `Cash received ${formatMoney(r.AmountReceived ?? r.Amount)} · receipt ${r.ReceiptNumber}`; }
     else if (r.Status === 'Cancelled') { tone = 'neutral'; message = 'Cash toll cancelled'; }
     else { tone = 'warn'; message = `Cash toll ${r.Status === 'Processing' ? 'processing' : 'awaiting confirmation'} · ${formatMoney(r.Amount)}`; }

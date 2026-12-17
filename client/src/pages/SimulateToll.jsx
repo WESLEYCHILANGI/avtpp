@@ -63,10 +63,10 @@ export default function SimulateToll() {
       </div>
 
       <div className="alert alert-info" style={{ marginBottom: '16px' }}>
-        <strong>Toll Simulation</strong> — pass one of your registered vehicles through a toll gate.
+        <strong>Toll simulation:</strong> pass one of your registered vehicles through a toll gate.
       </div>
 
-      <div className="card">
+      <div className="card" data-tour="simulate">
         <div className="card-header">
           <h3>Simulate Toll Passage</h3>
         </div>
@@ -77,10 +77,10 @@ export default function SimulateToll() {
             <div className="form-group">
               <label>Select Vehicle</label>
               <select className="form-select" value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} required>
-                <option value="">— Choose a registered vehicle —</option>
+                <option value="">Choose a registered vehicle</option>
                 {vehicles.map(v => (
                   <option key={v.VehicleID} value={v.VehicleID}>
-                    {v.LicencePlate} — {v.Make} {v.Model} ({v.VehicleClass.replace('Class', 'C').replace('_', ' ')})
+                    {v.LicencePlate} · {v.Make} {v.Model} ({v.VehicleClass.replace('Class', 'C').replace('_', ' ')})
                   </option>
                 ))}
               </select>
@@ -89,10 +89,10 @@ export default function SimulateToll() {
             <div className="form-group">
               <label>Select Toll Gate</label>
               <select className="form-select" value={gateId} onChange={(e) => setGateId(e.target.value)} required>
-                <option value="">— Choose a toll gate —</option>
+                <option value="">Choose a toll gate</option>
                 {gates.map(g => (
                   <option key={g.GateID} value={g.GateID}>
-                    {g.GateName} — {g.Location} ({g.Province})
+                    {g.GateName} · {g.Location} ({g.Province})
                   </option>
                 ))}
               </select>

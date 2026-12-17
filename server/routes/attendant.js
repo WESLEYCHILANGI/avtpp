@@ -40,7 +40,7 @@ function describeVehicle(row) {
   const notes = [];
   if (!row.VehicleActive) notes.push('Vehicle has been removed from its owner\'s account.');
   if (!row.OwnerActive) notes.push('Owner\'s AVTPP account is suspended.');
-  if (row.VehicleActive && row.OwnerActive && !onlineReady) notes.push('Wallet does not cover the toll — collect cash.');
+  if (row.VehicleActive && row.OwnerActive && !onlineReady) notes.push('Wallet does not cover the toll. Collect cash.');
   return {
     registered: true,
     vehicle: {

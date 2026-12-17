@@ -1,7 +1,7 @@
 /* ================================================================
    AVTPP Design System
    Automated Vehicle Toll Payment and Request Platform
-   Zambia's NRFA — Premium Interface Design
+   AVTPP: Premium Interface Design
    ================================================================ */
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
@@ -3280,6 +3280,14 @@ html[data-theme] .seg-count.attention { background: var(--ink); color: var(--pag
 .stat-card { container-type: inline-size; min-width: 0; }
 .stat-value { font-size: min(28px, 10.5cqi); max-width: 100%; }
 .stat-card.hero .stat-value { font-size: min(34px, 10.5cqi); }
+/* Six-card analytics rows: six across left each card ~150 px on a laptop and
+   shrank the amounts to ~11 px. Three per row on desktops and two on tablets
+   give every figure room to show at full size; phones stack them (below). */
+.stats-grid.kpi-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1023px) {
+  .stats-grid.kpi-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats-grid.kpi-6 > .stat-card.hero { grid-column: 1 / -1; }
+}
 @media (max-width: 520px) {
   /* Phones: one card per row, so every figure can use the full size. */
   .stats-grid, .stats-grid.kpi-6 { grid-template-columns: minmax(0, 1fr); }
@@ -3322,3 +3330,41 @@ html[data-theme] .seg-count.attention { background: var(--ink); color: var(--pag
   html[data-theme] .form-input, html[data-theme] .form-select,
   html[data-theme] .toolbar .form-input, html[data-theme] .toolbar .form-select { font-size: 16px; }
 }
+
+/* ── Guided walkthrough (components/OnboardingTour.jsx) ──
+   A spotlight over the real control, with the card beside it. The spotlight's
+   outer shadow dims the rest of the page; a transparent layer underneath
+   stops clicks reaching the page while the walkthrough is open. */
+.tour-layer { position: fixed; inset: 0; z-index: 2000; }
+.tour-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.62); animation: fadeIn 0.2s ease; }
+.tour-backdrop.clear { background: transparent; }
+.tour-spotlight {
+  position: fixed; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62);
+  outline: 2px solid var(--white); outline-offset: 0;
+  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.tour-layer .tour-card {
+  position: fixed; max-width: none; width: min(400px, calc(100vw - 24px)); padding: 22px;
+  background: var(--white); color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35); outline: none;
+  max-height: calc(100vh - 24px); overflow-y: auto;
+}
+.tour-layer .tour-step-count { color: var(--muted); font-family: var(--mono); letter-spacing: 0.06em; }
+.tour-layer .tour-title { color: var(--ink); font-size: 1.15rem; font-weight: 700; }
+.tour-layer .tour-body { color: var(--ink-2); font-size: 0.95rem; }
+.tour-layer .tour-where {
+  display: block; margin-top: 12px; padding: 8px 12px; border-radius: 8px;
+  background: var(--subtle); border: 1px solid var(--line); color: var(--ink-2); font-size: 0.82rem; font-weight: 500;
+}
+.tour-progress { height: 4px; margin: 18px 0 16px; background: var(--subtle); border-radius: 999px; overflow: hidden; }
+.tour-progress > span { display: block; height: 100%; background: var(--ink); transition: width 0.25s ease; }
+.tour-nav { display: flex; gap: 8px; }
+@media (max-width: 640px) {
+  .tour-layer .tour-card { width: auto; padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight, .tour-progress > span, .tour-backdrop { transition: none; animation: none; }
+}
+/* Temporary, only while the walkthrough is open, so it overrides the tab-bar padding. */
+body.tour-open .page-content { padding-bottom: 75vh !important; }
